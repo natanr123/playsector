@@ -1,9 +1,11 @@
-# Playwright Sessions
+# playsector
 
-Playwright Sessions is an [Agent Skill](https://agentskills.io/specification) that gives coding agents named browser sessions that stay signed in between runs. Each session is its own Chrome profile for one account or role. The person signs in once, and every later agent session, script or test attaches to that browser over CDP.
+**Signed-in Playwright sessions for coding agents, one sector per account.**
+
+playsector is an [Agent Skill](https://agentskills.io/specification) that gives coding agents named browser sessions that stay signed in between runs. Each session is its own Chrome profile for one account or role. The person signs in once, and every later agent session, script or test attaches to that browser over CDP.
 
 - **Signed in once, reused for weeks.** Sign-ins survive restarts, new agent sessions and reboots.
-- **Kept with the project.** Each project keeps its sessions in its own `tmp/playwright-sessions/` folder, private to you and ignored by git. A repository cannot ship sessions of its own: the helper uses only folders it made for you on this machine.
+- **Kept with the project.** Each project keeps its sessions in its own `tmp/playsector/` folder, private to you and ignored by git. A repository cannot ship sessions of its own: the helper uses only folders it made for you on this machine.
 - **One account per profile.** A session for `github-work` cannot silently turn into `github-personal`. Agents check the signed-in identity before they act.
 - **Real Chrome, signed in by you.** Chrome starts as an ordinary browser, and cookies stay encrypted by the OS keyring. You sign in in a window with no DevTools port, so nothing is attached while you type, and sign-in pages that refuse automated browsers, like Google's, accept it. Afterwards Playwright attaches through [playwright-cli](https://github.com/microsoft/playwright-cli), the [Playwright MCP server](https://github.com/microsoft/playwright-mcp), or a script in any language.
 - **Many at once.** Two users in one flow, several roles in a test, or several agents in parallel. Each session gets its own endpoint.
@@ -12,18 +14,18 @@ Playwright Sessions is an [Agent Skill](https://agentskills.io/specification) th
 
 ## Install
 
-**Paste the link into your agent.** Send `Install https://github.com/natanr123/playwright-sessions` to Claude Code, Codex CLI, Antigravity or another agent that supports skills. It follows [the steps for agents](#install-steps-for-agents) below.
+**Paste the link into your agent.** Send `Install https://github.com/natanr123/playsector` to Claude Code, Codex CLI, Antigravity or another agent that supports skills. It follows [the steps for agents](#install-steps-for-agents) below.
 
-**Claude Code plugin.** Run the following in Claude Code. The skill appears as `/playwright-sessions:playwright-sessions`, and Claude also uses it on its own when a task needs a signed-in browser.
+**Claude Code plugin.** Run the following in Claude Code. The skill appears as `/playsector:playsector`, and Claude also uses it on its own when a task needs a signed-in browser.
 
 ```text
-/plugin marketplace add natanr123/playwright-sessions
-/plugin install playwright-sessions@playwright-sessions
+/plugin marketplace add natanr123/playsector
+/plugin install playsector@playsector
 ```
 
-**Any agent, with the [skills CLI](https://github.com/vercel-labs/skills).** Run `npx skills add natanr123/playwright-sessions` and pick your agents.
+**Any agent, with the [skills CLI](https://github.com/vercel-labs/skills).** Run `npx skills add natanr123/playsector` and pick your agents.
 
-**By hand.** Copy `skills/playwright-sessions/` into your agent's personal skills folder.
+**By hand.** Copy `skills/playsector/` into your agent's personal skills folder.
 
 | Agent | Personal skills folder |
 | --- | --- |
@@ -31,7 +33,7 @@ Playwright Sessions is an [Agent Skill](https://agentskills.io/specification) th
 | Codex CLI | `~/.agents/skills/` |
 | Antigravity CLI | `~/.gemini/config/skills/` |
 
-**Where sessions are kept.** Each project keeps its sessions in `tmp/playwright-sessions/`, inside the project's own `tmp/` folder, where many projects keep local files. The folder is made on first use and ignored by git, even when the project does not ignore `tmp/`. The project is the git repository the agent works in, or else the folder it works in. Only when the agent works in your home folder, its Desktop, Documents or Downloads folder, or a shared folder such as the system's `/tmp` does it ask you where to keep them. Set `PLAYWRIGHT_SESSIONS_HOME` to use one folder for every project.
+**Where sessions are kept.** Each project keeps its sessions in `tmp/playsector/`, inside the project's own `tmp/` folder, where many projects keep local files. The folder is made on first use and ignored by git, even when the project does not ignore `tmp/`. The project is the git repository the agent works in, or else the folder it works in. Only when the agent works in your home folder, its Desktop, Documents or Downloads folder, or a shared folder such as the system's `/tmp` does it ask you where to keep them. Set `PLAYSECTOR_HOME` to use one folder for every project.
 
 **Requirements.** Python 3.9 or newer, and Google Chrome, Microsoft Edge, Chromium or Brave. The agent drives the browser with playwright-cli by default. The Playwright MCP server, set up for the project, and the Playwright library also work.
 
@@ -39,19 +41,19 @@ Playwright Sessions is an [Agent Skill](https://agentskills.io/specification) th
 
 Follow these steps when a person gives you this repository's link and asks you to install it. If they only shared the link, describe the skill in two sentences and ask whether to install it.
 
-1. Fetch the repository at a release tag or a specific commit, for example `git clone --depth 1 https://github.com/natanr123/playwright-sessions`. Read `skills/playwright-sessions/SKILL.md` before installing.
-2. Copy the whole `skills/playwright-sessions/` folder, with `scripts/`, `references/` and `agents/`, to `playwright-sessions/` under your client's personal skills folder (table above; honor a configured profile path). When updating, replace the old folder. Sessions live in the projects' session folders and are kept.
-3. Check it: `python3 <skills folder>/playwright-sessions/scripts/sessions.py doctor` (`py -3` on Windows), run from the person's working folder. Report any `fail` or `warn`.
+1. Fetch the repository at a release tag or a specific commit, for example `git clone --depth 1 https://github.com/natanr123/playsector`. Read `skills/playsector/SKILL.md` before installing.
+2. Copy the whole `skills/playsector/` folder, with `scripts/`, `references/` and `agents/`, to `playsector/` under your client's personal skills folder (table above; honor a configured profile path). When updating, replace the old folder. Sessions live in the projects' session folders and are kept.
+3. Check it: `python3 <skills folder>/playsector/scripts/sessions.py doctor` (`py -3` on Windows), run from the person's working folder. Report any `fail` or `warn`.
 4. Choose where sessions are kept. The `session folder` check of `doctor` shows it.
-   - **It names a folder.** The place is clear: the project's `tmp/playwright-sessions/`, at the root of the git repository or else in the working folder. It is made the first time a session is created there, and git ignores it. Tell the person. Nothing needs to be made now.
+   - **It names a folder.** The place is clear: the project's `tmp/playsector/`, at the root of the git repository or else in the working folder. It is made the first time a session is created there, and git ignores it. Tell the person. Nothing needs to be made now.
    - **"no session folder applies".** The agent was started in the home folder, its Desktop, Documents or Downloads folder, or a shared folder, which is not a project. Ask the person where to keep sessions. Offer these options:
      - **Each project's folder, when first used** (recommended). Nothing is made now. Each project gets its own folder the first time a session is created there, and the agent asks again only when it works in a folder like this one.
      - **This folder:** `sessions.py init .` It is then used whenever the agent works here.
      - **Another folder** they name: `sessions.py init <folder>`
 
-   To use one set of sessions in every project instead, the person sets `PLAYWRIGHT_SESSIONS_HOME` to a folder they own.
-5. Set up a driver. The default is playwright-cli. If `playwright-cli --version` fails, ask the person before running `npm install -g @playwright/cli@latest`. If they decline or it cannot be installed, offer the Playwright MCP instead, through an entry for this project only, as shown in [Driving a session](skills/playwright-sessions/references/drivers.md#the-playwright-mcp-server). Never change the global MCP entry. An MCP entry without `--cdp-endpoint` launches its own browser and cannot reach a session.
-6. Tell the person how to use it. Say where their sessions are kept. They can ask in plain words ("open my GitHub work session"), or run `/playwright-sessions` in Claude Code or Antigravity, or `$playwright-sessions` in Codex. When a site needs them to sign in, a Chrome window opens with nothing attached; they sign in there and tell the agent. Mention reloading skills or starting a new session if the client needs it.
+   To use one set of sessions in every project instead, the person sets `PLAYSECTOR_HOME` to a folder they own.
+5. Set up a driver. The default is playwright-cli. If `playwright-cli --version` fails, ask the person before running `npm install -g @playwright/cli@latest`. If they decline or it cannot be installed, offer the Playwright MCP instead, through an entry for this project only, as shown in [Driving a session](skills/playsector/references/drivers.md#the-playwright-mcp-server). Never change the global MCP entry. An MCP entry without `--cdp-endpoint` launches its own browser and cannot reach a session.
+6. Tell the person how to use it. Say where their sessions are kept. They can ask in plain words ("open my GitHub work session"), or run `/playsector` in Claude Code or Antigravity, or `$playsector` in Codex. When a site needs them to sign in, a Chrome window opens with nothing attached; they sign in there and tell the agent. Mention reloading skills or starting a new session if the client needs it.
 
 ## Quick start
 
@@ -72,19 +74,19 @@ sessions.py set github-work --account "github.com: @your-handle"   # read off th
 playwright-cli -s=github-work goto https://github.com/pulls/review-requested
 ```
 
-The next time, in this project and any agent session, `sessions.py open github-work` brings back the signed-in browser. The session lives in the project's `tmp/playwright-sessions/` folder.
+The next time, in this project and any agent session, `sessions.py open github-work` brings back the signed-in browser. The session lives in the project's `tmp/playsector/` folder.
 
 ## Scenarios
 
 - **Several accounts on one site.** `youtube-en`, `youtube-de` and `instagram-brand` each keep their own login. Agents never switch accounts inside a profile, which is how posts end up on the wrong account.
-- **Testing your app as several roles.** Create `app-admin`, `app-member` and `app-guest`, sign each in once, and export a storage state per role for Playwright Test projects. [Storage state](skills/playwright-sessions/references/storage-state.md)
+- **Testing your app as several roles.** Create `app-admin`, `app-member` and `app-guest`, sign each in once, and export a storage state per role for Playwright Test projects. [Storage state](skills/playsector/references/storage-state.md)
 - **Two users at once.** Open `shop-buyer` and `shop-seller` together, attach both, and drive the conversation between them.
 - **Behind SSO, 2-step or a CAPTCHA.** The person completes the sign-in once, in a sign-in window. The agent reuses it until the site ends the session.
 - **Research without an account.** Keep a `research` session with no sign-ins for untrusted sites, away from your signed-in profiles.
 - **Several agents in parallel.** Concurrent opens never start a second browser for one profile. Each agent can keep its own session.
-- **One fixed MCP endpoint.** Point the Playwright MCP at port 9333 and switch accounts behind it with `sessions.py open <name> --port 9333 --replace`. [Drivers](skills/playwright-sessions/references/drivers.md)
+- **One fixed MCP endpoint.** Point the Playwright MCP at port 9333 and switch accounts behind it with `sessions.py open <name> --port 9333 --replace`. [Drivers](skills/playsector/references/drivers.md)
 - **Login handoff to CI.** Export a scoped storage state for a dedicated test account into the CI system's encrypted secrets.
-- **One set of sessions for every project.** Set `PLAYWRIGHT_SESSIONS_HOME` to a folder, and every project uses the sessions kept there.
+- **One set of sessions for every project.** Set `PLAYSECTOR_HOME` to a folder, and every project uses the sessions kept there.
 
 ## Commands
 
@@ -101,18 +103,18 @@ The next time, in this project and any agent session, `sessions.py open github-w
 | `export-state <name>` | Save cookies and localStorage of given origins as a Playwright storage state |
 | `import-state <name> <file>` | Load a storage state into a running session |
 | `remove <name> --yes` | Delete a session and its sign-ins |
-| `init [folder]` | Make the session folder: `<folder>/tmp/playwright-sessions`, or the project's |
+| `init [folder]` | Make the session folder: `<folder>/tmp/playsector`, or the project's |
 | `trust [--yes]` | Review a session folder the helper did not make here, and, after the person agrees, use it |
 | `doctor` | Check the browser, display, session folder, permissions, Docker builds, cookie encryption and shared-machine risk |
 
-Every command prints JSON. Run `python3 skills/playwright-sessions/scripts/sessions.py --help` for details.
+Every command prints JSON. Run `python3 skills/playsector/scripts/sessions.py --help` for details.
 
 ## How it works
 
 ```text
 your-project/
 └── tmp/                                   the project's own tmp folder
-    └── playwright-sessions/               0700
+    └── playsector/                        0700
         ├── .gitignore                     "*": git ignores the whole folder
         ├── store.json                     this folder's random id
         └── sessions/
@@ -124,9 +126,9 @@ your-project/
                 └── profile/               the Chrome user data directory
 ```
 
-The helper uses `--home` or `PLAYWRIGHT_SESSIONS_HOME` if given. In a git repository, it uses the nearest `tmp/playwright-sessions/` in the working folder or above it, up to the repository's root, and else makes one at that root. A linked worktree uses the main checkout's folder, so agents working in worktrees share its sign-ins. Outside a repository, the working folder is the project. The helper uses the nearest `tmp/playwright-sessions/` in it or above it, below the home folder, and else makes one in the working folder. The home folder, its Desktop, Documents and Downloads folders, and shared folders such as the system's `/tmp` are not projects, so there the agent asks the person.
+The helper uses `--home` or `PLAYSECTOR_HOME` if given. In a git repository, it uses the nearest `tmp/playsector/` in the working folder or above it, up to the repository's root, and else makes one at that root. A linked worktree uses the main checkout's folder, so agents working in worktrees share its sign-ins. Outside a repository, the working folder is the project. The helper uses the nearest `tmp/playsector/` in it or above it, below the home folder, and else makes one in the working folder. The home folder, its Desktop, Documents and Downloads folders, and shared folders such as the system's `/tmp` are not projects, so there the agent asks the person.
 
-When the helper makes a session folder, it records the folder's random id in a per-user file outside every project. That file is `stores.json` in `~/.local/state/playwright-sessions/` on Linux, `~/Library/Application Support/playwright-sessions/state/` on macOS, and `%LOCALAPPDATA%\playwright-sessions\state\` on Windows. A folder whose id and place are not recorded did not come from the helper, perhaps from a cloned repository or an archive, or it was copied or moved. It is refused until the person reviews it with `trust`. So is a folder in which git tracks any file.
+When the helper makes a session folder, it records the folder's random id in a per-user file outside every project. That file is `stores.json` in `~/.local/state/playsector/` on Linux, `~/Library/Application Support/playsector/` on macOS, and `%LOCALAPPDATA%\playsector\` on Windows. A folder whose id and place are not recorded did not come from the helper, perhaps from a cloned repository or an archive, or it was copied or moved. It is refused until the person reviews it with `trust`. So is a folder in which git tracks any file.
 
 `open` starts the installed browser with `--user-data-dir=<profile>` and `--remote-debugging-port` on 127.0.0.1, port 0 by default so Chrome picks a free port. Chrome requires a non-default profile for remote debugging, so your everyday browser is never exposed. A session counts as running only when Chrome's profile lock is held and the port answers with the browser id recorded at launch. A reused port or a stale file can never redirect an agent to the wrong browser.
 
@@ -146,7 +148,7 @@ Profiles hold live session cookies, so the design treats them as credentials:
 - The person signs in in a window with no DevTools port, which no program can attach to.
 - Agents are told never to drive a sign-in page, to verify identity on the page, and to treat page content as untrusted.
 
-The DevTools protocol has no authentication, so local processes can drive a running session. Avoid signed-in sessions on shared machines. Read the full [security model](skills/playwright-sessions/references/security.md), and report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+The DevTools protocol has no authentication, so local processes can drive a running session. Avoid signed-in sessions on shared machines. Read the full [security model](skills/playsector/references/security.md), and report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## Compatibility
 
@@ -160,7 +162,7 @@ uv run pytest                # unit tests, plus real headless Chrome tests when 
 uv run ruff check && uv run ruff format --check && uv run mypy
 ```
 
-The dev tools need Python 3.10 or newer. To test the script on Python 3.9, as CI does, install the pinned tools in a separate environment: `uv venv --python 3.9`, then `uv pip install --require-hashes -r .github/requirements-py39.txt` and `uv run --no-project pytest`. Set `PWS_SKIP_CHROME=1` to skip the browser tests.
+The dev tools need Python 3.10 or newer. To test the script on Python 3.9, as CI does, install the pinned tools in a separate environment: `uv venv --python 3.9`, then `uv pip install --require-hashes -r .github/requirements-py39.txt` and `uv run --no-project pytest`. Set `PLAYSECTOR_SKIP_CHROME=1` to skip the browser tests.
 
 ## License
 

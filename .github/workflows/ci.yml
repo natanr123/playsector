@@ -60,5 +60,5 @@ jobs:
           uv venv --python 3.9
           uv pip install --require-hashes -r .github/requirements-py39.txt
       - name: Fail if no browser was found, instead of skipping the browser tests
-        run: uv run --no-project python skills/playwright-sessions/scripts/sessions.py doctor
+        run: uv run --no-project python skills/playsector/scripts/sessions.py doctor
       - run: uv run --no-project pytest

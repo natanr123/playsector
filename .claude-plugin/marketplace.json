@@ -1,5 +1,5 @@
 {
-  "name": "playwright-sessions",
+  "name": "playsector",
   "description": "Persistent, isolated browser sessions for Playwright and coding agents.",
   "owner": {
     "name": "natanr123",
@@ -7,10 +7,10 @@
   },
   "plugins": [
     {
-      "name": "playwright-sessions",
+      "name": "playsector",
       "source": "./",
       "description": "Named, persistent and isolated browser sessions for Playwright and coding agents.",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "category": "development",
       "tags": [
         "playwright",

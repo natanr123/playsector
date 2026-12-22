@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skills" / "playwright-sessions"
+SKILL = ROOT / "skills" / "playsector"
 DOCS = [
     ROOT / "README.md",
     ROOT / "SECURITY.md",
@@ -76,7 +76,7 @@ def test_skill_metadata() -> None:
     assert "<" not in meta["description"] and ">" not in meta["description"]
     assert len(meta["compatibility"]) <= 500
     assert meta["license"] == "MIT"
-    assert meta["metadata"]["repository"] == "https://github.com/natanr123/playwright-sessions"
+    assert meta["metadata"]["repository"] == "https://github.com/natanr123/playsector"
     assert len(body) < 500, "keep SKILL.md under 500 lines; move details to references/"
 
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
@@ -89,7 +89,7 @@ def test_skill_metadata() -> None:
     codex = (SKILL / "agents" / "openai.yaml").read_text(encoding="utf-8")
     for key in ("display_name", "short_description", "default_prompt"):
         assert re.search(rf'^  {key}: ".+"$', codex, flags=re.MULTILINE), key
-    assert "$playwright-sessions" in codex
+    assert "$playsector" in codex
 
 
 def test_every_reference_is_linked_from_the_skill() -> None:

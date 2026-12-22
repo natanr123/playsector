@@ -41,7 +41,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 SCHEMA = 1
 LOOPBACK = "127.0.0.1"
 IS_WINDOWS = os.name == "nt"
@@ -427,7 +427,7 @@ def file_lock(path: Path, timeout: float = 90.0) -> Iterator[None]:
                 break
             except OSError:
                 if time.monotonic() > deadline:
-                    raise UserError("another playwright-sessions command is still running; try again") from None
+                    raise UserError("another playsector command is still running; try again") from None
                 time.sleep(0.1)
         HELD_LOCKS.add(key)
         try:
@@ -707,7 +707,7 @@ def _params(message: dict[str, Any]) -> dict[str, Any]:
 
 
 READ_LOCAL_STORAGE = "JSON.stringify(Object.keys(localStorage).map(k => ({name: k, value: localStorage.getItem(k)})))"
-BLANK_PAGE = base64.b64encode(b"<!doctype html><title>playwright-sessions</title>").decode("ascii")
+BLANK_PAGE = base64.b64encode(b"<!doctype html><title>playsector</title>").decode("ascii")
 
 
 @contextlib.contextmanager
@@ -833,7 +833,7 @@ def browser_warnings(path: Path) -> list[str]:
     if resolved.startswith("/snap/") or "/flatpak/" in resolved:
         warnings.append(
             "this browser is a Snap or Flatpak package; its sandbox may block the session directory. "
-            "If Chrome cannot start, install the .deb/.rpm build or set PLAYWRIGHT_SESSIONS_HOME "
+            "If Chrome cannot start, install the .deb/.rpm build or set PLAYSECTOR_HOME "
             "to a non-hidden folder in your home directory"
         )
     return warnings
@@ -851,9 +851,7 @@ def display_problem(headless: bool) -> str | None:
 
 
 #: In the project's own tmp/ folder, as many projects keep local files (not the system /tmp).
-STORE_DIR = "tmp/playwright-sessions"
-#: Where version 0.2 kept a project's sessions.
-OLD_STORE_DIR = ".playwright-sessions"
+STORE_DIR = "tmp/playsector"
 STORE_ID = re.compile(r"[0-9a-f]{32}")
 GITIGNORE = b"# Browser profiles with live sign-ins. Never commit them.\n*\n"
 #: Extensions Chrome installs into every profile by itself.
@@ -870,17 +868,17 @@ GENERAL_FOLDERS = ("desktop", "documents", "downloads")
 def find_store(start: Path) -> tuple[Path | None, str]:
     """Where sessions are kept for a command run in `start`, and why.
 
-    $PLAYWRIGHT_SESSIONS_HOME wins. In a git repository: the nearest
-    tmp/playwright-sessions in `start` or above it, up to the repository's
+    $PLAYSECTOR_HOME wins. In a git repository: the nearest
+    tmp/playsector in `start` or above it, up to the repository's
     root, and else that root's (a linked worktree uses the main checkout's).
     Outside a repository the working folder is the project: the nearest
-    tmp/playwright-sessions in it or above it, below the home folder, and else
+    tmp/playsector in it or above it, below the home folder, and else
     the working folder's. In the home folder, its Desktop, Documents and
     Downloads, and shared or system folders, it is unclear: the person chooses.
     """
-    override = os.environ.get("PLAYWRIGHT_SESSIONS_HOME")
+    override = os.environ.get("PLAYSECTOR_HOME")
     if override:
-        return Path(override).expanduser(), "PLAYWRIGHT_SESSIONS_HOME"
+        return Path(override).expanduser(), "PLAYSECTOR_HOME"
     start = start.absolute()
     home = Path.home().absolute()
     project = git_root(start)
@@ -957,34 +955,22 @@ def tracked_message(folder: Path, tracked: list[str]) -> str:
     )
 
 
-def user_folder(xdg_variable: str, xdg_default: str) -> Path:
-    """This tool's per-user folder: %LOCALAPPDATA% on Windows, Application
-    Support on macOS, else $<xdg_variable> or ~/<xdg_default>."""
+def state_home() -> Path:
+    """The per-user folder, outside every project, that records which session
+    folders this user created on this machine: %LOCALAPPDATA% on Windows,
+    Application Support on macOS, else $XDG_STATE_HOME or ~/.local/state.
+    $PLAYSECTOR_STATE overrides it."""
+    override = os.environ.get("PLAYSECTOR_STATE")
+    if override:
+        return Path(override).expanduser()
     if IS_WINDOWS:
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     elif sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
     else:
-        xdg = os.environ.get(xdg_variable, "")
-        base = Path(xdg) if os.path.isabs(xdg) else Path.home() / xdg_default
-    return base / "playwright-sessions"
-
-
-def state_home() -> Path:
-    """The per-user folder, outside every project, that records which session
-    folders this user created on this machine. $PLAYWRIGHT_SESSIONS_STATE
-    overrides it."""
-    override = os.environ.get("PLAYWRIGHT_SESSIONS_STATE")
-    if override:
-        return Path(override).expanduser()
-    if IS_WINDOWS or sys.platform == "darwin":
-        return user_folder("XDG_STATE_HOME", ".local/state") / "state"  # apart from version 0.1's sessions
-    return user_folder("XDG_STATE_HOME", ".local/state")
-
-
-def legacy_home() -> Path:
-    """Where version 0.1 kept every session."""
-    return user_folder("XDG_DATA_HOME", ".local/share")
+        xdg = os.environ.get("XDG_STATE_HOME", "")
+        base = Path(xdg) if os.path.isabs(xdg) else Path.home() / ".local" / "state"
+    return base / "playsector"
 
 
 def known_stores() -> dict[str, Any]:
@@ -1018,15 +1004,15 @@ def unclear_message(here: Path) -> str:
     )
 
 
-STORE_README = """This folder holds browser profiles managed by playwright-sessions.
+STORE_README = """This folder holds browser profiles managed by playsector.
 Each profile keeps live sign-ins: anyone who can read it can act as those accounts.
 Do not copy, share, sync or commit this folder, and keep it out of Docker build
 contexts (.dockerignore). Deleting it, or cleaning the tmp folder that holds it,
-signs every session out. https://github.com/natanr123/playwright-sessions
+signs every session out. https://github.com/natanr123/playsector
 """
 
 UNTRUSTED = (
-    "{root} was not created by playwright-sessions for this user on this machine, in this place. It may "
+    "{root} was not created by playsector for this user on this machine, in this place. It may "
     "have come with the repository, an archive or another computer, or been copied or moved here, and a "
     "prepared session folder can run programs or carry browser extensions, so it is not used. Show the "
     "person the output of `trust`, and run `trust --yes` only if they made this folder and accept what it lists"
@@ -1173,7 +1159,7 @@ def docker_exposure(store_root: Path) -> str | None:
         return None
     relative = store_root.relative_to(project).as_posix()
     pieces = relative.split("/")
-    prefixes = ["/".join(pieces[: index + 1]) for index in range(len(pieces))]  # tmp, tmp/playwright-sessions
+    prefixes = ["/".join(pieces[: index + 1]) for index in range(len(pieces))]  # tmp, tmp/playsector
     ignore = project / ".dockerignore"
     lines = ignore.read_text(errors="replace").splitlines() if ignore.is_file() else []
     for line in lines:
@@ -1208,33 +1194,8 @@ def sync_exposure(store_root: Path) -> str | None:
 def sync_warning(store_root: Path, service: str) -> str:
     return (
         f"{store_root} seems to be inside a synced folder ({service}), which uploads its sign-ins. "
-        "Keep sessions in a folder that is not synced: `init <folder>`, or set PLAYWRIGHT_SESSIONS_HOME"
+        "Keep sessions in a folder that is not synced: `init <folder>`, or set PLAYSECTOR_HOME"
     )
-
-
-def legacy_notes(store: Store | None) -> list[str]:
-    """Sessions left where older versions kept them."""
-    notes = []
-    old = legacy_home()
-    folder = old / "sessions"
-    if (store is None or store.root != old.absolute()) and folder.is_dir():
-        names = sorted(entry.name for entry in folder.iterdir() if (entry / "session.json").is_file())
-        if names:
-            notes.append(
-                f"{len(names)} session(s) from version 0.1 are in {old}: {', '.join(names)}. To keep them, review "
-                f"them with `--home {old} trust`, then use that folder with --home or PLAYWRIGHT_SESSIONS_HOME, or "
-                f"move a session folder into a project's {STORE_DIR}/sessions and run `trust` there"
-            )
-    if store is not None and store.source in ("project", "folder", "found"):
-        older = project_of(store.root) / OLD_STORE_DIR
-        sessions = older / "sessions"
-        if sessions.is_dir() and any((entry / "session.json").is_file() for entry in sessions.iterdir()):
-            notes.append(
-                f"sessions from version 0.2 are in {older}. To keep them, stop their browsers "
-                f"(`--home {older} stop --all`), move that folder to {store.root}, or its session folders into "
-                f"{store.root / 'sessions'} if it exists, then run `trust`"
-            )
-    return notes
 
 
 class Endpoint:
@@ -1265,7 +1226,7 @@ class Session:
         if self._meta is None:
             value = read_json(self.meta_path)
             if not isinstance(value, dict) or value.get("schema") != SCHEMA:
-                raise UserError(f"{self.meta_path} is not a playwright-sessions {SCHEMA} file")
+                raise UserError(f"{self.meta_path} is not a playsector {SCHEMA} file")
             if self.store.id is None or value.get("store") != self.store.id:
                 raise UserError(
                     f"session {self.name!r} was not created in this session folder: it may have come with "
@@ -1602,7 +1563,7 @@ def stop(session: Session, timeout: float, force: bool) -> dict[str, Any]:
             return close_signin(session, signin, timeout, force)
         if session.profile_in_use():
             raise UserError(
-                f"{session.name} is open in a browser that playwright-sessions did not start "
+                f"{session.name} is open in a browser that playsector did not start "
                 "(no DevTools endpoint). Close that window yourself"
             )
         with contextlib.suppress(FileNotFoundError):
@@ -2224,8 +2185,8 @@ def cmd_init(args: argparse.Namespace) -> None:
     if used is not None and Store(used).root == store.root:
         if store.created:
             out["note"] = f"sessions are kept in {store.root}; git ignores it"
-    elif used_source == "PLAYWRIGHT_SESSIONS_HOME":
-        out["note"] = f"PLAYWRIGHT_SESSIONS_HOME is set to {used}, so commands use that folder, not this one"
+    elif used_source == "PLAYSECTOR_HOME":
+        out["note"] = f"PLAYSECTOR_HOME is set to {used}, so commands use that folder, not this one"
     else:
         reach = "" if git_root(store.root.parent) else ", outside git repositories"
         out["note"] = (
@@ -2259,7 +2220,7 @@ def cmd_trust(args: argparse.Namespace) -> None:
         except UserError:
             meta = None
         if not isinstance(meta, dict) or meta.get("schema") != SCHEMA:
-            entry["problem"] = "not a playwright-sessions session file; it stays unused"
+            entry["problem"] = "not a playsector session file; it stays unused"
         else:
             for key in ("channel", "browser_path", "chrome_args", "port", "headless"):
                 entry[key] = meta.get(key)
@@ -2335,7 +2296,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     else:
         why = {
             "--home": "set by --home",
-            "PLAYWRIGHT_SESSIONS_HOME": "set by PLAYWRIGHT_SESSIONS_HOME",
+            "PLAYSECTOR_HOME": "set by PLAYSECTOR_HOME",
             "found": "found in this folder or above",
             "project": "this git repository's folder",
             "folder": "this folder, which is not in a git repository",
@@ -2371,8 +2332,6 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         synced = sync_exposure(store.root)
         if synced:
             check("sync", "warn", synced)
-    for note in legacy_notes(store):
-        check("old sessions", "info", note)
     others = other_users()
     if others:
         check(
@@ -2429,13 +2388,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sessions.py",
         description="Named, persistent and isolated Chrome sessions for Playwright and coding agents.",
-        epilog="Docs: https://github.com/natanr123/playwright-sessions",
+        epilog="Docs: https://github.com/natanr123/playsector",
     )
-    parser.add_argument("--version", action="version", version=f"playwright-sessions {VERSION}")
+    parser.add_argument("--version", action="version", version=f"playsector {VERSION}")
     parser.add_argument(
         "--home",
         type=Path,
-        help="session folder to use (default: $PLAYWRIGHT_SESSIONS_HOME, else this project's tmp/playwright-sessions)",
+        help="session folder to use (default: $PLAYSECTOR_HOME, else this project's tmp/playsector)",
     )
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
@@ -2545,10 +2504,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--origin", action="append", default=[], type=web_origin, help="only import this site, repeatable"
     )
 
-    command = add(
-        "init", cmd_init, "make the folder that keeps sessions (default: the project's tmp/playwright-sessions)"
-    )
-    command.add_argument("folder", nargs="?", help="keep sessions in <folder>/tmp/playwright-sessions")
+    command = add("init", cmd_init, "make the folder that keeps sessions (default: the project's tmp/playsector)")
+    command.add_argument("folder", nargs="?", help="keep sessions in <folder>/tmp/playsector")
 
     command = add("trust", cmd_trust, "review a session folder this tool did not make here; --yes to use it")
     command.add_argument("--yes", action="store_true", help="confirm, after the person has reviewed it")

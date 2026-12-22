@@ -1,13 +1,13 @@
 {
-  "name": "playwright-sessions",
-  "version": "0.4.0",
+  "name": "playsector",
+  "version": "0.5.0",
   "description": "Named, persistent and isolated browser sessions for Playwright: one Chrome profile per account or role, attached over CDP from playwright-cli, the Playwright MCP or scripts, with safe storage-state export and import.",
   "author": {
     "name": "natanr123",
     "url": "https://github.com/natanr123"
   },
-  "homepage": "https://github.com/natanr123/playwright-sessions",
-  "repository": "https://github.com/natanr123/playwright-sessions",
+  "homepage": "https://github.com/natanr123/playsector",
+  "repository": "https://github.com/natanr123/playsector",
   "license": "MIT",
   "keywords": ["playwright", "browser", "sessions", "authentication", "storage-state", "cdp", "chrome", "agent-skills"]
 }

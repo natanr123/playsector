@@ -15,12 +15,12 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skills" / "playwright-sessions"
+SKILL = ROOT / "skills" / "playsector"
 SCRIPT = SKILL / "scripts" / "sessions.py"
 
 
 def load_sessions() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("pws_sessions", SCRIPT)
+    spec = importlib.util.spec_from_file_location("playsector_sessions", SCRIPT)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.dont_write_bytecode = True  # keep __pycache__ out of the skill folder, which installers copy
@@ -37,12 +37,12 @@ def sessions() -> ModuleType:
 def private_state(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test gets its own record of trusted session folders, and never
     the developer's own store or settings."""
-    monkeypatch.setenv("PLAYWRIGHT_SESSIONS_STATE", str(tmp_path_factory.mktemp("state")))
-    monkeypatch.delenv("PLAYWRIGHT_SESSIONS_HOME", raising=False)
+    monkeypatch.setenv("PLAYSECTOR_STATE", str(tmp_path_factory.mktemp("state")))
+    monkeypatch.delenv("PLAYSECTOR_HOME", raising=False)
 
 
 def browser_available() -> bool:
-    if os.environ.get("PWS_SKIP_CHROME"):
+    if os.environ.get("PLAYSECTOR_SKIP_CHROME"):
         return False
     module = load_sessions()
     try:
@@ -55,7 +55,7 @@ def browser_available() -> bool:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if browser_available():
         return
-    skip = pytest.mark.skip(reason="no Chrome, Edge or Chromium installed, or PWS_SKIP_CHROME is set")
+    skip = pytest.mark.skip(reason="no Chrome, Edge or Chromium installed, or PLAYSECTOR_SKIP_CHROME is set")
     for item in items:
         if "chrome" in item.keywords:
             item.add_marker(skip)
@@ -68,7 +68,7 @@ class CLI:
         self.home = home
 
     def run(self, *args: str, timeout: float = 120) -> tuple[int, Any, str]:
-        env = {**os.environ, "PLAYWRIGHT_SESSIONS_HOME": str(self.home)}
+        env = {**os.environ, "PLAYSECTOR_HOME": str(self.home)}
         process = subprocess.run(
             [sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env, timeout=timeout
         )

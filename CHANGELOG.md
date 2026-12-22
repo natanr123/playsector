@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 0.5.0 - 2026-12-22
+
+- Renamed from playwright-sessions to playsector: the repository, the skill, the plugin and its marketplace. Sessions are kept in the project's `tmp/playsector/`, the environment variables are `PLAYSECTOR_HOME` and `PLAYSECTOR_STATE`, and the per-user record is in a `playsector` folder.
+- Nothing is carried over from playwright-sessions: install playsector, remove the old `playwright-sessions` skill or plugin, and create and sign in to sessions again. The old `tmp/playwright-sessions/` folders still hold live sign-ins, so delete them.
+- Notes about sessions left by versions 0.1 and 0.2 are gone.
+
 ## 0.4.0 - 2026-12-15
 
 - New `signin <name> [url]` opens a session in an ordinary Chrome window without a DevTools port, for the person to sign in. No driver can attach to it and no program can read what they type, and sign-in pages that refuse a browser under automation, such as Google's ("This browser or app may not be secure"), see an ordinary browser. `open` then closes the window and reopens the session for driving. `status` and `list` show such a session as `signing-in`. `stop` closes the window only after checking that the recorded process still holds the profile and has it on its command line.

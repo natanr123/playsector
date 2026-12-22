@@ -145,8 +145,8 @@ def test_pinned_port_replace_and_conflicts(cli: CLI) -> None:
 
 def test_concurrent_opens_start_one_browser(cli: CLI, home: Path) -> None:
     cli("create", "shared", "--headless")
-    env = {**os.environ, "PLAYWRIGHT_SESSIONS_HOME": str(home)}
-    script = Path(__file__).resolve().parents[1] / "skills" / "playwright-sessions" / "scripts" / "sessions.py"
+    env = {**os.environ, "PLAYSECTOR_HOME": str(home)}
+    script = Path(__file__).resolve().parents[1] / "skills" / "playsector" / "scripts" / "sessions.py"
     runs = [
         subprocess.Popen([sys.executable, str(script), "open", "shared"], stdout=subprocess.PIPE, env=env, text=True)
         for _ in range(3)
@@ -235,7 +235,7 @@ def test_playwright_attaches_and_loads_exported_state(cli: CLI, site: str, tmp_p
 SIGNIN = """\
 import importlib.util, sys
 from pathlib import Path
-spec = importlib.util.spec_from_file_location("pws_sessions", sys.argv[1])
+spec = importlib.util.spec_from_file_location("playsector_sessions", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 session = module.Store(Path(sys.argv[2])).get(sys.argv[3])
