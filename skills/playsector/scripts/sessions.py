@@ -41,7 +41,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 SCHEMA = 1
 LOOPBACK = "127.0.0.1"
 IS_WINDOWS = os.name == "nt"

@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 - 2026-12-23
+
+- Installs as a plugin in Codex CLI and Antigravity too. `plugin.json` at the repository root is in the shared [Agent Plugins](https://agent-plugins.org/) format, `.antigravity-plugin/plugin.json` is for Antigravity, and both show the new icon.
+- The skill's description uses the words people search for: Playwright sessions, login, authentication and multiple accounts. What the skill does is unchanged.
+
 ## 0.5.0 - 2026-12-22
 
 - Renamed from playwright-sessions to playsector: the repository, the skill, the plugin and its marketplace. Sessions are kept in the project's `tmp/playsector/`, the environment variables are `PLAYSECTOR_HOME` and `PLAYSECTOR_STATE`, and the per-user record is in a `playsector` folder.

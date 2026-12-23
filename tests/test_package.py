@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -14,6 +15,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "playsector"
+# One plugin manifest per format: Claude Code, the shared Agent Plugins format (Codex), Antigravity.
+MANIFESTS = [".claude-plugin/plugin.json", "plugin.json", ".antigravity-plugin/plugin.json"]
 DOCS = [
     ROOT / "README.md",
     ROOT / "SECURITY.md",
@@ -60,7 +63,7 @@ def test_versions_match(sessions: ModuleType) -> None:
     version = sessions.VERSION
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(rf'^version = "{re.escape(version)}"$', pyproject, flags=re.MULTILINE)
-    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == version
+    assert [json.loads((ROOT / path).read_text())["version"] for path in MANIFESTS] == [version] * 3
     marketplace = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
     assert [p["version"] for p in marketplace["plugins"]] == [version]
     assert frontmatter(SKILL / "SKILL.md")[0]["metadata"]["version"] == version
@@ -90,6 +93,38 @@ def test_skill_metadata() -> None:
     for key in ("display_name", "short_description", "default_prompt"):
         assert re.search(rf'^  {key}: ".+"$', codex, flags=re.MULTILINE), key
     assert "$playsector" in codex
+
+
+def test_plugin_manifests_agree() -> None:
+    claude, shared, antigravity = (json.loads((ROOT / path).read_text(encoding="utf-8")) for path in MANIFESTS)
+    for key in ("name", "description", "author", "homepage", "repository", "license", "keywords"):
+        assert claude[key] == shared[key] == antigravity[key], key
+
+    # The Agent Plugins schema allows no other keys, and Codex finds skills/ by itself.
+    assert shared["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+    assert set(shared) <= {"$schema", "version", "extensions", *claude}
+    interface = shared["extensions"]["com.openai"]["interface"]
+    assert antigravity["displayName"] == interface["displayName"]
+    assert antigravity["suggestedPrompts"] == interface["defaultPrompt"]
+    # OpenAI's limits for a listing.
+    assert len(interface["displayName"]) <= 30 and len(interface["shortDescription"]) <= 30
+    assert len(interface["longDescription"]) <= 4000
+    assert len(interface["defaultPrompt"]) <= 3 and all(len(p) <= 128 for p in interface["defaultPrompt"])
+    assert re.fullmatch(r"#[0-9A-F]{6}", interface["brandColor"])
+    assert interface["logo"] == interface["composerIcon"] == "./assets/icon.png"
+    assert antigravity["logo"] == "assets/icon.svg"
+
+
+def test_icon_fits_every_directory() -> None:
+    png = (ROOT / "assets" / "icon.png").read_bytes()
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    width, height = struct.unpack(">II", png[16:24])
+    # Claude's directory takes a square PNG of 512 to 2048 px, and the Codex list allows 50 KB.
+    assert width == height and 512 <= width <= 2048
+    assert len(png) <= 50 * 1024
+    svg = (ROOT / "assets" / "icon.svg").read_text(encoding="utf-8")
+    assert 'viewBox="0 0 512 512"' in svg
+    assert not re.search(r"<script|<image|href=|data:", svg)
 
 
 def test_every_reference_is_linked_from_the_skill() -> None:

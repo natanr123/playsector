@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="playsector">
+  <rect x="40" y="40" width="432" height="432" rx="104" fill="#20234f"/>
+  <path fill="#ffb84d" d="M263.0 98.2A158 158 0 0 1 413.8 249.0L355.8 249.0A100 100 0 0 0 263.0 156.2Z"/>
+  <path fill="#6f78d8" d="M413.8 263.0A158 158 0 0 1 263.0 413.8L263.0 355.8A100 100 0 0 0 355.8 263.0Z"/>
+  <path fill="#6f78d8" d="M249.0 413.8A158 158 0 0 1 98.2 263.0L156.2 263.0A100 100 0 0 0 249.0 355.8Z"/>
+  <path fill="#6f78d8" d="M98.2 249.0A158 158 0 0 1 249.0 98.2L249.0 156.2A100 100 0 0 0 156.2 249.0Z"/>
+  <path fill="#ffffff" stroke="#ffffff" stroke-width="14" stroke-linejoin="round" d="M231.6 210.8L305.9 256L231.6 301.2Z"/>
+</svg>

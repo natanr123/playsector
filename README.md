@@ -16,12 +16,13 @@ playsector is an [Agent Skill](https://agentskills.io/specification) that gives 
 
 **Paste the link into your agent.** Send `Install https://github.com/natanr123/playsector` to Claude Code, Codex CLI, Antigravity or another agent that supports skills. It follows [the steps for agents](#install-steps-for-agents) below.
 
-**Claude Code plugin.** Run the following in Claude Code. The skill appears as `/playsector:playsector`, and Claude also uses it on its own when a task needs a signed-in browser.
+**As a plugin.** Use either the plugin or one of the other ways below, not both, or the agent sees the skill twice. The agent also uses the skill on its own when a task needs a signed-in browser.
 
-```text
-/plugin marketplace add natanr123/playsector
-/plugin install playsector@playsector
-```
+| Client | Commands |
+| --- | --- |
+| Claude Code | `/plugin marketplace add natanr123/playsector`, then `/plugin install playsector@playsector`. The skill appears as `/playsector:playsector` |
+| Codex CLI | `codex plugin marketplace add natanr123/playsector`, then `codex plugin add playsector@playsector` |
+| Antigravity CLI | `agy plugin install https://github.com/natanr123/playsector` |
 
 **Any agent, with the [skills CLI](https://github.com/vercel-labs/skills).** Run `npx skills add natanr123/playsector` and pick your agents.
 

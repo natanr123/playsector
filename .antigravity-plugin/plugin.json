@@ -1,0 +1,30 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "playsector",
+  "displayName": "playsector",
+  "version": "0.6.0",
+  "description": "Named, persistent and isolated browser sessions for Playwright: one Chrome profile per account or role, attached over CDP from playwright-cli, the Playwright MCP or scripts, with safe storage-state export and import.",
+  "author": {
+    "name": "natanr123",
+    "url": "https://github.com/natanr123"
+  },
+  "homepage": "https://github.com/natanr123/playsector",
+  "repository": "https://github.com/natanr123/playsector",
+  "license": "MIT",
+  "keywords": [
+    "playwright",
+    "browser",
+    "sessions",
+    "authentication",
+    "storage-state",
+    "cdp",
+    "chrome",
+    "agent-skills"
+  ],
+  "logo": "assets/icon.svg",
+  "suggestedPrompts": [
+    "Open my GitHub work session and list the pull requests waiting for my review.",
+    "Create a signed-in session for each of my accounts on this site.",
+    "Test this flow as a buyer and a seller at the same time."
+  ]
+}

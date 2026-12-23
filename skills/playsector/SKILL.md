@@ -1,10 +1,10 @@
 ---
 name: playsector
-description: Create, open, reuse, switch and stop named browser sessions that stay signed in between runs, one isolated Chrome profile per account or role, attached to Playwright over CDP (playwright-cli, the Playwright MCP, or scripts). Exports and imports Playwright storage state safely. Use when a task needs a signed-in browser, several accounts or user roles, two users at once, logins reused across agent sessions, or auth state for Playwright tests, and to install or update playsector.
+description: Signed-in Playwright sessions for coding agents. Create, open, switch and stop named, persistent browser sessions, one isolated Chrome profile per account or role. Log in once, reuse the login across agent sessions, and run multiple accounts at once. Attaches over CDP through playwright-cli, the Playwright MCP, or scripts, and exports and imports Playwright storage state safely. Use when a task needs a signed-in browser, a Playwright login or authentication that lasts between runs, multiple accounts or user roles, two users at once, or auth state for Playwright tests, and to install or update playsector.
 license: MIT
 compatibility: Python 3.9+ and Google Chrome, Microsoft Edge, Chromium or Brave. Linux, macOS and Windows. Drives through playwright-cli, the Playwright MCP server, or Playwright scripts in any language.
 metadata:
-  version: 0.5.0
+  version: 0.6.0
   repository: https://github.com/natanr123/playsector
 ---
 
