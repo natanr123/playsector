@@ -7,7 +7,7 @@ playsector is an [Agent Skill](https://agentskills.io/specification) that gives 
 - **Signed in once, reused for weeks.** Sign-ins survive restarts, new agent sessions and reboots.
 - **Kept with the project.** Each project keeps its sessions in its own `tmp/playsector/` folder, private to you and ignored by git. A repository cannot ship sessions of its own: the helper uses only folders it made for you on this machine.
 - **One account per profile.** A session for `github-work` cannot silently turn into `github-personal`. Agents check the signed-in identity before they act.
-- **Real Chrome, signed in by you.** Chrome starts as an ordinary browser, and cookies stay encrypted by the OS keyring. You sign in in a window with no DevTools port, so nothing is attached while you type, and sign-in pages that refuse automated browsers, like Google's, accept it. Afterwards Playwright attaches through [playwright-cli](https://github.com/microsoft/playwright-cli), the [Playwright MCP server](https://github.com/microsoft/playwright-mcp), or a script in any language.
+- **Real Chrome, signed in by you.** Chrome starts as an ordinary browser, and cookies stay encrypted by the OS keyring. You sign in in a window with no DevTools port, so nothing is attached while you type. Sign-in pages such as Google's refuse a browser that a program is attached to. Afterwards Playwright attaches through [playwright-cli](https://github.com/microsoft/playwright-cli), the [Playwright MCP server](https://github.com/microsoft/playwright-mcp), or a script in any language.
 - **Many at once.** Two users in one flow, several roles in a test, or several agents in parallel. Each session gets its own endpoint.
 - **Storage state, safely.** Exports and imports Playwright `storageState` files for tests and CI. It refuses to write them where git would pick them up, and never prints a cookie value.
 - **No dependencies.** One Python standard-library script, Python 3.9+, for Linux, macOS and Windows.
@@ -75,6 +75,8 @@ sessions.py set github-work --account "github.com: @your-handle"   # read off th
 playwright-cli -s=github-work goto https://github.com/pulls/review-requested
 ```
 
+You can also ask the agent to sign in for you and tell it where the login is, such as a password file. It tries once. At a CAPTCHA, a 2-step code or a Google page, it opens the sign-in window for you to finish.
+
 The next time, in this project and any agent session, `sessions.py open github-work` brings back the signed-in browser. The session lives in the project's `tmp/playsector/` folder.
 
 ## Scenarios
@@ -96,9 +98,9 @@ The next time, in this project and any agent session, `sessions.py open github-w
 | `list` | Sessions, with purpose, account and whether each is running |
 | `create <name>` | A new empty session. `--purpose`, `--account`, `--port`, `--channel`, `--headless`, `--chrome-arg` |
 | `open <name> [url]` | Start the session's browser, or reuse it. Prints the endpoint and tabs. `--port N\|auto`, `--replace`, `--headless\|--headed` |
-| `signin <name> [url]` | Open the session in a window without a DevTools port, for you to sign in. `open` then closes it and reopens the session for driving |
+| `signin <name> [url]` | Open the session in a window without a DevTools port, for you to sign in. `open` then closes it and reopens the session, still signed in, for driving |
 | `status [<name>]` | One session in detail, or all running sessions |
-| `stop <name>` / `stop --all` | Close the browser gracefully. Sign-ins are kept |
+| `stop <name>` / `stop --all` | Close the browser gracefully. Sign-ins are kept, except those a site ends when the browser closes |
 | `set <name>` | Change purpose, account, pinned port, browser or flags |
 | `inspect <name>` | Cookie domains, names and expiry, never values |
 | `export-state <name>` | Save cookies and localStorage of given origins as a Playwright storage state |
@@ -133,7 +135,7 @@ When the helper makes a session folder, it records the folder's random id in a p
 
 `open` starts the installed browser with `--user-data-dir=<profile>` and `--remote-debugging-port` on 127.0.0.1, port 0 by default so Chrome picks a free port. Chrome requires a non-default profile for remote debugging, so your everyday browser is never exposed. A session counts as running only when Chrome's profile lock is held and the port answers with the browser id recorded at launch. A reused port or a stale file can never redirect an agent to the wrong browser.
 
-`signin` starts the same browser on the same profile without `--remote-debugging-port`, the way you would start Chrome yourself. Nothing can attach to that window, so passwords and codes stay between you and the site, and sign-in pages that refuse a browser under automation accept it. The helper closes the window later only after checking that the recorded process still holds the profile and has it on its command line, so a reused process id is never signalled.
+`signin` starts the same browser on the same profile without `--remote-debugging-port`, the way you would start Chrome yourself. Nothing can attach to that window, so passwords and codes stay between you and the site. When a session moves between this window and the driven one, Chrome gets `--restore-last-session`, because it otherwise drops the cookies that a site ends when the browser closes. The helper closes the window later only after checking that the recorded process still holds the profile and has it on its command line, so a reused process id is never signalled.
 
 **Why not `launchPersistentContext`?** A browser launched by Playwright adds automation switches and stores cookies with `--password-store=basic` and `--use-mock-keychain` (Playwright 1.66 default arguments). Sign-in pages can refuse it. Its cookie encryption also differs from a normal Chrome, so the two cannot share a profile. playwright-cli's own `--persistent` sessions are launched the same way. This project launches Chrome normally and lets every Playwright client attach.
 

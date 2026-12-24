@@ -6,12 +6,16 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -239,18 +243,22 @@ spec = importlib.util.spec_from_file_location("playsector_sessions", sys.argv[1]
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 session = module.Store(Path(sys.argv[2])).get(sys.argv[3])
-print(module.launch_signin(session, "about:blank", [], 60, headless=True))
+print(module.launch_signin(session, sys.argv[4], [], 60, headless=True))
 """
+
+
+def start_signin(home: Path, name: str, url: str = "about:blank") -> int:
+    """`signin` needs a display, so start its browser headless through the helper's own function, in
+    a process that exits as the command does: the browser must not be a child of this test."""
+    command = [sys.executable, "-B", "-c", SIGNIN, str(SCRIPT), str(home), name, url]
+    started = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    assert started.returncode == 0, started.stderr
+    return int(started.stdout)
 
 
 def test_signin_window_has_no_devtools_port(cli: CLI, home: Path, sessions: ModuleType) -> None:
     cli("create", "signer", "--headless")
-    # `signin` needs a display, so start its browser headless through the helper's own function, in
-    # a process that exits as the command does: the browser must not be a child of this test.
-    command = [sys.executable, "-B", "-c", SIGNIN, str(SCRIPT), str(home), "signer"]
-    started = subprocess.run(command, capture_output=True, text=True, timeout=120)
-    assert started.returncode == 0, started.stderr
-    pid = int(started.stdout)
+    pid = start_signin(home, "signer")
     profile = home / "sessions" / "signer" / "profile"
     status = cli("status", "signer")
     assert (status["status"], status["pid"]) == ("signing-in", pid)
@@ -267,6 +275,59 @@ def test_signin_window_has_no_devtools_port(cli: CLI, home: Path, sessions: Modu
     opened = cli("open", "signer")
     assert (opened["status"], opened["closed_signin_window"]) == ("running", True)
     assert not sessions.runs_profile(pid, profile)
+
+
+@pytest.fixture
+def door() -> Iterator[tuple[str, dict[str, str]]]:
+    """A site that knows a visitor only until the browser closes: its cookie has no expiry.
+    Returns its URL, and the cookies that each path was last asked with."""
+    asked: dict[str, str] = {}
+
+    class Door(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked[self.path] = self.headers.get("Cookie", "")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            if self.path == "/login":
+                self.send_header("Set-Cookie", "visitor=known; Path=/")
+            self.end_headers()
+            self.wfile.write(b"<title>door</title><img src=/known>" if self.path == "/login" else b"ok")
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Door)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", asked
+    server.shutdown()
+    server.server_close()
+
+
+def eventually(happened: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 30
+    while not happened():
+        assert time.monotonic() < deadline, "it did not happen in 30 seconds"
+        time.sleep(0.1)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="headless Chrome on Windows can only be killed, which can lose new cookies")
+@pytest.mark.parametrize("closed_by", ["open", "the person"])
+def test_sign_in_survives_the_change_of_window(
+    cli: CLI, home: Path, door: tuple[str, dict[str, str]], closed_by: str
+) -> None:
+    url, asked = door
+    cli("create", "visitor", "--headless", "--account", "door: known")
+    pid = start_signin(home, "visitor", f"{url}/login")
+    eventually(lambda: asked.get("/known") == "visitor=known")
+    if closed_by == "the person":
+        os.kill(pid, signal.SIGTERM)
+        eventually(lambda: cli("status", "visitor")["status"] == "stopped")
+    opened = cli("open", "visitor", f"{url}/orders")
+    eventually(lambda: "/orders" in asked)
+    assert asked["/orders"] == "visitor=known"
+    # Whatever is recorded about the account, `open` says where the person signs in: not in this window.
+    assert "'door: known'" in opened["verify"]
+    assert "`signin visitor <url>`" in opened["if_signed_out"]
 
 
 STAND_IN = """#!{python}
@@ -303,6 +364,7 @@ def test_signin_restarts_a_running_session_without_a_port(
     assert any("stopped the running browser" in warning for warning in out["warnings"])
     switches = json.loads((home / "sessions" / "shop" / "profile" / "argv.json").read_text())
     assert not any(switch.startswith("--remote-debugging") for switch in switches)
+    assert "--restore-last-session" in switches, "the sign-in window must keep the sign-ins of the driven one"
     assert switches[-2:] == ["--", "https://shop.test/login"]
     assert cli("signin", "shop")["reused"] is True
     assert cli("stop", "shop")["results"] == [{"session": "shop", "stopped": True, "method": "terminate"}]

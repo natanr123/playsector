@@ -643,6 +643,14 @@ def test_browser_command_is_a_normal_launch(sessions: ModuleType, tmp_path: Path
         "--",
         "https://shop.test/login",
     ]
+    handover = sessions.browser_command(executable, profile, None, False, "https://shop.test/login", [], restore=True)
+    assert handover == [*signin[:-2], "--restore-last-session", *signin[-2:]]
+
+
+def test_create_sends_the_person_to_the_signin_window(cli: CLI) -> None:
+    # The window of `open` has a driver attached, and Google refuses a sign-in there.
+    following = cli("create", "shop")["next"]
+    assert following.startswith("run `signin shop <sign-in URL>` and let the person sign in in that window")
 
 
 def sleeper(*args: str) -> subprocess.Popen[bytes]:

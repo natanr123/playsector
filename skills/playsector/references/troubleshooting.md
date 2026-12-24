@@ -23,7 +23,7 @@ Start with `sessions.py doctor` and `sessions.py status <name>`. A failed start 
 
 ## Signing in
 
-- **Google: "Couldn't sign you in. This browser or app may not be secure."** Google, and other sign-in pages, refuse a browser that automation controls. This happens when the person signs in while a driver is attached, or when a driver clicks "Sign in with Google". Run `signin <name> <url>`, which opens the session with no DevTools port, let the person sign in there, then `open` the session again.
+- **Google: "Couldn't sign you in. This browser or app may not be secure."** The page is in a window opened with `open`, and a driver is or was attached to it. Google, and other sign-in pages, refuse a browser that automation controls. Trying again in that window does not help. Run `signin <name> <url>`, which opens the session with no DevTools port, let the person sign in there, then `open` the session again.
 - **`signin` says no display is available.** Signing in needs a visible window. Run it in a desktop session.
 - **`open` says the sign-in window did not close.** A dialog may be open in it. Ask the person to close the window, or run `stop <name> --force`.
 - **`status` says `busy` instead of `signing-in`.** The window was not started by `signin`, or its process changed. Ask the person to close it.
@@ -32,6 +32,7 @@ Start with `sessions.py doctor` and `sessions.py status <name>`. A failed start 
 
 - **The profile was opened by Playwright's own launcher** (`launchPersistentContext`, the MCP with `--user-data-dir`, `playwright-cli open --profile`). That launcher stores cookies with different encryption, and the real sign-ins become unreadable. The person signs in again. From then on, always attach (rule 9).
 - **Linux without the desktop keyring.** When Chrome cannot reach GNOME Keyring or KWallet (over SSH, in a bare TTY, from a service), it cannot decrypt cookies saved with the keyring. Run the session from the desktop session, which has `DBUS_SESSION_BUS_ADDRESS` set.
+- **The site knows the person only until the browser closes.** Changing between the sign-in window and the driven one keeps such a sign-in, but `stop` ends it. Leave the session running, or have the person choose "Stay signed in" if the site offers it.
 - **The site ended the session**: expiry, a new device or IP, a password change, or a login copied to another browser. The person signs in again: `signin <name> <url>`.
 
 ## Attaching

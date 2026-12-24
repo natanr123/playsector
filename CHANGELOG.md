@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 0.7.0 - 2026-12-24
+
+- Fixed: after `create`, the helper told agents to `open` the session for the person to sign in. A driver is attached to that window, so Google answers "This browser or app may not be secure". It now tells them to use `signin`, and `open` always says what to do if the session is signed out.
+- Sign-ins carry over between the sign-in window and the driven one, both ways, even those a site ends when the browser closes. Before, the restart lost these.
+- An agent may sign in itself when you ask it to and give it the login. It tries once, and leaves CAPTCHAs, 2-step codes and pages such as Google's to you, in the sign-in window.
+
 ## 0.6.0 - 2026-12-23
 
 - Installs as a plugin in Codex CLI and Antigravity too. `plugin.json` at the repository root is in the shared [Agent Plugins](https://agent-plugins.org/) format, `.antigravity-plugin/plugin.json` is for Antigravity, and both show the new icon.

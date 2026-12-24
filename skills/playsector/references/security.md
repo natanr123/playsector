@@ -23,10 +23,11 @@ A session is the account. Its profile holds live session cookies that work witho
 
 - **Other local processes and users.** The DevTools protocol has no authentication. Any process that can connect to 127.0.0.1 can drive a running session, including processes of other users on a shared machine. Sign-in windows have no port, but the session has one again once it is opened for driving. Same-user processes can read the profile from disk anyway. On shared machines, stop sessions when not in use and avoid signed-in sessions. `doctor` warns when other accounts run processes.
 - **Weak cookie encryption without an OS keyring.** Chrome encrypts cookies with the OS keyring: GNOME Keyring or KWallet on Linux, Keychain on macOS, DPAPI on Windows. On a Linux machine without one it falls back to a fixed key, and anyone who can read the profile can read the cookies. `doctor` reports `cookie_encryption: basic` in that case.
+- **A login you give the agent.** An agent that signs in for you reads the password to type it, in a window whose port other local programs can reach. In the sign-in window nothing is attached, so prefer that for accounts that matter.
 - **Malware or a compromised account on the machine.** It can read profiles and reach the port.
 - **Tools that read the whole project.** Git, ripgrep and editors that search with it skip the session folder because of its `.gitignore`. Other tools may still read it: IDE indexes (in JetBrains IDEs, mark it as excluded), `grep -r`, archive and copy scripts, and AI tools that upload the project. To keep sessions out of projects altogether, set `PLAYSECTOR_HOME` to a private folder elsewhere.
 - **Backups and sync.** Backups and sync clients that copy the project folder copy the sessions too. Exclude `tmp/playsector/` if they are less protected than the machine. `doctor` warns about well-known sync folders, but cannot detect every one.
-- **The agent itself.** The rules in SKILL.md (sign-ins by the person, identity checks, confirmation before acting, no secrets in chat, page content treated as data) depend on the agent following them. Prompt injection from web pages is the main risk. Keep signed-in sessions on the sites the task needs.
+- **The agent itself.** The rules in SKILL.md (who signs in and where, identity checks, confirmation before acting, no secrets in chat, page content treated as data) depend on the agent following them. Prompt injection from web pages is the main risk. Keep signed-in sessions on the sites the task needs.
 
 ## Reporting a vulnerability
 

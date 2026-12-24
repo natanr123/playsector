@@ -41,7 +41,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 SCHEMA = 1
 LOOPBACK = "127.0.0.1"
 IS_WINDOWS = os.name == "nt"
@@ -1320,18 +1320,22 @@ class Session:
             return owner[1]
         return None
 
+    def signin_record(self) -> dict[str, Any]:
+        """What `signin` recorded about the last window, or {} if that window was
+        opened for driving. The record stays when the person closes the window."""
+        try:
+            runtime = read_json(self.runtime_path)
+        except UserError:
+            return {}
+        return runtime if isinstance(runtime, dict) and runtime.get("signin") is True else {}
+
     def signin_pid(self) -> int | None:
         """The pid of the browser `signin` started, while it still holds this
         profile. The pid comes from a file, so it must also hold the profile
         lock (POSIX) and carry this profile on its command line before anyone
         sends it a signal: a pid can belong to another program by now."""
-        try:
-            runtime = read_json(self.runtime_path)
-        except UserError:
-            return None
-        if not (isinstance(runtime, dict) and runtime.get("signin") is True):
-            return None
-        pid, profile = runtime.get("pid"), runtime.get("profile")
+        record = self.signin_record()
+        pid, profile = record.get("pid"), record.get("profile")
         if not (isinstance(pid, int) and isinstance(profile, str) and self.profile_in_use()):
             return None
         if not IS_WINDOWS and self.lock_owner() != (socket.gethostname(), pid):
@@ -1393,14 +1397,24 @@ def session_holding_port(store: Store, port: int) -> Session | None:
 
 
 def browser_command(
-    executable: Path, profile: Path, port: int | None, headless: bool, url: str, extra: list[str]
+    executable: Path,
+    profile: Path,
+    port: int | None,
+    headless: bool,
+    url: str,
+    extra: list[str],
+    restore: bool = False,
 ) -> list[str]:
     """Chrome's command line: the switches of a person's own launch script, plus
-    the DevTools port. A sign-in window (port None) gets no port at all."""
+    the DevTools port. A sign-in window (port None) gets no port at all.
+    `restore` reopens the last tabs, and with them Chrome keeps the cookies that
+    otherwise end when it closes: some sites have no other sign-in cookie."""
     args = [str(executable), f"--user-data-dir={profile}"]
     if port is not None:
         args.append(f"--remote-debugging-port={port}")
     args += ["--no-first-run", "--no-default-browser-check", *extra]
+    if restore:
+        args.append("--restore-last-session")
     if headless:
         args.append("--headless=new")
     return [*args, "--", url]
@@ -1445,10 +1459,12 @@ def start_browser(session: Session, args: list[str]) -> subprocess.Popen[bytes]:
         log.close()
 
 
-def launch(session: Session, port: int, headless: bool, url: str, extra: list[str], timeout: float) -> Endpoint:
+def launch(
+    session: Session, port: int, headless: bool, url: str, extra: list[str], timeout: float, restore: bool = False
+) -> Endpoint:
     meta = session.meta
     channel, executable = prepare_launch(session, headless, extra)
-    process = start_browser(session, browser_command(executable, session.profile, port, headless, url, extra))
+    process = start_browser(session, browser_command(executable, session.profile, port, headless, url, extra, restore))
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         endpoint = session.endpoint()
@@ -1487,16 +1503,18 @@ NO_SIGNIN_DISPLAY = (
 )
 
 
-def launch_signin(session: Session, url: str, extra: list[str], timeout: float, headless: bool = False) -> int:
+def launch_signin(
+    session: Session, url: str, extra: list[str], timeout: float, headless: bool = False, restore: bool = False
+) -> int:
     """Start the session's browser for the person to sign in: an ordinary window
     with no DevTools port, so no driver can attach and no program can read what
-    they type. Sign-in pages that refuse a browser under automation accept it.
+    they type. Google and others refuse a sign-in while a driver is attached.
     Returns the browser's pid. `headless` is for tests only."""
     if not headless and display_problem(False):
         raise UserError(NO_SIGNIN_DISPLAY)
     meta = session.meta
     channel, executable = prepare_launch(session, headless, extra)
-    process = start_browser(session, browser_command(executable, session.profile, None, headless, url, extra))
+    process = start_browser(session, browser_command(executable, session.profile, None, headless, url, extra, restore))
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if session.profile_in_use():
@@ -1776,7 +1794,11 @@ def cmd_create(args: argparse.Namespace) -> None:
         out["note"] = f"made {store.root} to keep sessions; git ignores it. Tell the person where sessions are kept"
     if warnings or store.notes:
         out["warnings"] = warnings + store.notes
-    out["next"] = f"open {args.name} <sign-in URL>, then let the person sign in in that window"
+    out["next"] = (
+        f"run `signin {args.name} <sign-in URL>` and let the person sign in in that window. Run "
+        f"`open {args.name} <url>` instead if the task needs no account, or if the person asked you to sign in with "
+        "a login they gave you"
+    )
     emit(out)
 
 
@@ -1806,6 +1828,7 @@ def cmd_open(args: argparse.Namespace) -> None:
             out["reused"] = True
         else:
             signin = session.signin_pid()
+            after_signin = bool(session.signin_record())  # also when the person closed the window
             if signin is not None:
                 close_signin(session, signin, args.timeout, force=False)
             elif session.profile_in_use():
@@ -1829,7 +1852,7 @@ def cmd_open(args: argparse.Namespace) -> None:
             headless = meta.get("headless", False) if args.headless is None else args.headless
             executable = find_browser(meta.get("channel"), meta.get("browser_path"))[1]
             warnings += browser_warnings(executable)
-            endpoint = launch(session, port, headless, args.url, extra, args.timeout)
+            endpoint = launch(session, port, headless, args.url, extra, args.timeout, restore=after_signin)
             out = session.summary(endpoint, with_tabs=True)
             out["reused"] = False
             if signin is not None:
@@ -1838,8 +1861,12 @@ def cmd_open(args: argparse.Namespace) -> None:
             f"confirm on the page that the signed-in identity is {meta['account']!r} before acting"
             if meta.get("account")
             else "no account recorded: read on the page who is signed in, then record it with "
-            f"`set {session.name} --account ...`. If it is signed out, run `signin {session.name} <url>` "
-            "and let the person sign in there"
+            f"`set {session.name} --account ...`"
+        )
+        out["if_signed_out"] = (
+            f"run `signin {session.name} <url>` and let the person sign in in the window it opens, never in this one: "
+            "Google and others refuse a sign-in while a driver is attached. Sign in here yourself only with a login "
+            "the person gave you for this site"
         )
         if warnings:
             out["warnings"] = warnings
@@ -1855,7 +1882,9 @@ def cmd_signin(args: argparse.Namespace) -> None:
         if display_problem(False):
             raise UserError(NO_SIGNIN_DISPLAY)
         reused = False
+        restore = bool(session.signin_record())  # an earlier sign-in window, closed by the person
         if session.endpoint():
+            restore = True
             stop(session, timeout=20, force=False)
             warnings.append(
                 "stopped the running browser so it reopens without a DevTools port; attached drivers were disconnected"
@@ -1869,7 +1898,7 @@ def cmd_signin(args: argparse.Namespace) -> None:
             )
         if not reused:
             warnings += browser_warnings(find_browser(session.meta.get("channel"), session.meta.get("browser_path"))[1])
-            launch_signin(session, args.url, extra, args.timeout)
+            launch_signin(session, args.url, extra, args.timeout, restore=restore)
         out = session.summary()
         out["reused"] = reused
         out["next"] = (
