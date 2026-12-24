@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 0.7.1 - 2026-12-24
+
+- Fixed: on Linux, closing the sign-in window could lose a sign-in from the last half minute, even one meant to last. The helper closed Chrome with SIGTERM, which Chrome takes for the end of the desktop session, so it exits at once. It now quits Chrome as its own menu does, and waits for the process to end before it opens the session again.
+
 ## 0.7.0 - 2026-12-24
 
 - Fixed: after `create`, the helper told agents to `open` the session for the person to sign in. A driver is attached to that window, so Google answers "This browser or app may not be secure". It now tells them to use `signin`, and `open` always says what to do if the session is signed out.

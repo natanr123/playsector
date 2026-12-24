@@ -41,7 +41,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 SCHEMA = 1
 LOOPBACK = "127.0.0.1"
 IS_WINDOWS = os.name == "nt"
@@ -459,6 +459,10 @@ def pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
+    if sys.platform.startswith("linux"):
+        with contextlib.suppress(OSError):
+            # A zombie has ended. Without an init process, as in many containers, it stays listed.
+            return Path(f"/proc/{pid}/stat").read_bytes().rpartition(b")")[2].split()[0] != b"Z"
     return True
 
 
@@ -1546,11 +1550,11 @@ def launch_signin(
 
 
 def close_signin(session: Session, pid: int, timeout: float, force: bool) -> dict[str, Any]:
-    """Close a sign-in window the way the desktop does (SIGTERM, or a close
-    request on Windows). Chrome saves the new sign-in on its way out."""
-    method = "terminate"
-    terminate(pid, hard=False)
-    if not wait_stopped(session, timeout):
+    """Quit the browser of a sign-in window as its own menu does. Chrome saves
+    the new sign-in on its way out."""
+    method = "quit"
+    quit_browser(pid)
+    if not wait_stopped(session, timeout, pid):
         if not force:
             raise UserError(
                 f"the sign-in window of {session.name} (pid {pid}) did not close. "
@@ -1558,7 +1562,7 @@ def close_signin(session: Session, pid: int, timeout: float, force: bool) -> dic
             )
         method = "kill"
         terminate(pid, hard=True)
-        if not wait_stopped(session, 10):
+        if not wait_stopped(session, 10, pid):
             raise UserError(f"{session.name} (pid {pid}) is still running")
     with contextlib.suppress(FileNotFoundError):
         session.runtime_path.unlink()
@@ -1594,30 +1598,49 @@ def stop(session: Session, timeout: float, force: bool) -> dict[str, Any]:
             cdp.call("Browser.close")
     except (CDPError, OSError):
         pass  # It may close before answering. The wait below decides.
-    if not wait_stopped(session, timeout):
+    if not wait_stopped(session, timeout, pid):
         if pid is None:
             raise UserError(f"{session.name} did not stop within {timeout:.0f}s and its process is unknown")
         method = "terminate"
         terminate(pid, hard=False)
-        if not wait_stopped(session, 10):
+        if not wait_stopped(session, 10, pid):
             if not force:
                 raise UserError(f"{session.name} (pid {pid}) did not stop. Retry with --force to kill it")
             method = "kill"
             terminate(pid, hard=True)
-            if not wait_stopped(session, 10):
+            if not wait_stopped(session, 10, pid):
                 raise UserError(f"{session.name} (pid {pid}) is still running")
     with contextlib.suppress(FileNotFoundError):
         session.runtime_path.unlink()
     return {"session": session.name, "stopped": True, "method": method}
 
 
-def wait_stopped(session: Session, timeout: float) -> bool:
+def wait_stopped(session: Session, timeout: float, pid: int | None) -> bool:
+    """Wait until the browser has let go of the profile and its process has
+    ended. It gives up the profile lock first and may still be saving cookies
+    then, so a browser started at that moment could miss a new sign-in."""
+
+    def stopped() -> bool:
+        return not session.profile_in_use() and (pid is None or not pid_alive(pid))
+
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if not session.profile_in_use():
+        if stopped():
             return True
         time.sleep(0.2)
-    return not session.profile_in_use()
+    return stopped()
+
+
+def quit_browser(pid: int) -> None:
+    """Ask a browser to quit and to save everything first. On Linux, SIGTERM
+    would not do: Chrome takes it for the end of the desktop session and exits
+    at once, which can lose a sign-in from the last half minute. SIGINT quits it
+    as its menu does."""
+    if IS_WINDOWS:
+        terminate(pid, hard=False)
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, signal.SIGINT)
 
 
 def terminate(pid: int, hard: bool) -> None:

@@ -661,6 +661,24 @@ def sleeper(*args: str) -> subprocess.Popen[bytes]:
     return process
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_a_zombie_is_not_alive(sessions: ModuleType) -> None:
+    # In a container without an init process, a closed browser stays listed like this forever.
+    process = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        assert sessions.pid_alive(process.pid)
+        assert process.stdin is not None
+        process.stdin.close()  # ends it, and nobody collects its exit code yet
+        deadline = time.monotonic() + 20
+        while sessions.pid_alive(process.pid):
+            assert time.monotonic() < deadline, "a process that has ended still counts as alive"
+            time.sleep(0.05)
+        os.kill(process.pid, 0)  # still listed, so only its state tells
+    finally:
+        process.kill()
+        process.wait(10)
+
+
 def test_runs_profile_reads_the_command_line(sessions: ModuleType, tmp_path: Path) -> None:
     profile = tmp_path / "sessions" / "shop" / "profile"
     process = sleeper(f"--user-data-dir={profile}")
@@ -711,7 +729,7 @@ def test_signin_window_is_recognized_and_closed(cli: CLI, home: Path, sessions: 
         assert [entry["status"] for entry in cli("list")["sessions"]] == ["signing-in"]
         assert [entry["session"] for entry in cli("status")["running"]] == ["shop"]
         assert "is running" in cli.fails("remove", "shop", "--yes")  # kept while signing in
-        assert cli("stop", "--all")["results"] == [{"session": "shop", "stopped": True, "method": "terminate"}]
+        assert cli("stop", "--all")["results"] == [{"session": "shop", "stopped": True, "method": "quit"}]
         window.wait(10)
         assert cli("status", "shop")["status"] == "stopped"
         assert not session.runtime_path.exists()

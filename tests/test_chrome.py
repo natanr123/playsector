@@ -113,9 +113,11 @@ def test_lifecycle_and_storage_state(cli: CLI, home: Path, site: str, tmp_path: 
     assert cli("status", "app-admin")["status"] == "stopped"
     assert cli("stop", "app-admin")["results"][0]["stopped"] is False
 
-    reopened = cli("open", "app-admin", f"{site}/")
+    reopened = cli("open", "app-admin")
     assert reopened["reused"] is False
-    assert cli("inspect", "app-admin")["cookies"] >= 2, "sign-ins must survive a restart"
+    # The page has not run again, so what is left comes from disk: `sid`, which lasts a day.
+    # `pref` has no expiry, so it ended with the browser.
+    assert cli("inspect", "app-admin")["domains"][0]["names"] == ["sid"], "sign-ins must survive a restart"
 
     assert "Stop it first" in cli.fails("remove", "app-admin", "--yes")
     cli("stop", "--all")
@@ -320,7 +322,7 @@ def test_sign_in_survives_the_change_of_window(
     pid = start_signin(home, "visitor", f"{url}/login")
     eventually(lambda: asked.get("/known") == "visitor=known")
     if closed_by == "the person":
-        os.kill(pid, signal.SIGTERM)
+        os.kill(pid, signal.SIGINT)  # quits Chrome as its menu does
         eventually(lambda: cli("status", "visitor")["status"] == "stopped")
     opened = cli("open", "visitor", f"{url}/orders")
     eventually(lambda: "/orders" in asked)
@@ -331,8 +333,15 @@ def test_sign_in_survives_the_change_of_window(
 
 
 STAND_IN = """#!{python}
-import json, os, socket, sys, time
+import json, os, signal, socket, sys, time
 from pathlib import Path
+def leave(number, frame):
+    (profile / "SingletonLock").unlink()
+    time.sleep(0.6)  # as Chrome does, let go of the profile first and save after that
+    (profile / "ended-by").write_text(signal.Signals(number).name)
+    sys.exit()
+signal.signal(signal.SIGINT, leave)
+signal.signal(signal.SIGTERM, leave)
 profile = Path(next(arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("--user-data-dir=")))
 (profile / "SingletonLock").unlink(missing_ok=True)
 (profile / "SingletonLock").symlink_to(f"{{socket.gethostname()}}-{{os.getpid()}}")
@@ -367,5 +376,8 @@ def test_signin_restarts_a_running_session_without_a_port(
     assert "--restore-last-session" in switches, "the sign-in window must keep the sign-ins of the driven one"
     assert switches[-2:] == ["--", "https://shop.test/login"]
     assert cli("signin", "shop")["reused"] is True
-    assert cli("stop", "shop")["results"] == [{"session": "shop", "stopped": True, "method": "terminate"}]
+    assert cli("stop", "shop")["results"] == [{"session": "shop", "stopped": True, "method": "quit"}]
+    # On SIGTERM, Chrome on Linux exits at once and can lose a new sign-in. The file is there only if
+    # `stop` waited for the process, not just for the profile.
+    assert (home / "sessions" / "shop" / "profile" / "ended-by").read_text() == "SIGINT"
     assert cli("status", "shop")["status"] == "stopped"

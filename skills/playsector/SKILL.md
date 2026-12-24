@@ -4,7 +4,7 @@ description: Signed-in Playwright sessions for coding agents. Create, open, swit
 license: MIT
 compatibility: Python 3.9+ and Google Chrome, Microsoft Edge, Chromium or Brave. Linux, macOS and Windows. Drives through playwright-cli, the Playwright MCP server, or Playwright scripts in any language.
 metadata:
-  version: 0.7.0
+  version: 0.7.1
   repository: https://github.com/natanr123/playsector
 ---
 
