@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import locale
 import os
 import subprocess
 import sys
@@ -67,21 +68,20 @@ class CLI:
     def __init__(self, home: Path) -> None:
         self.home = home
 
-    def run(self, *args: str, timeout: float = 120) -> tuple[int, Any, str]:
+    def run(self, *args: str, timeout: float = 120, stdin: str = "") -> tuple[int, Any, str]:
         env = {**os.environ, "PLAYSECTOR_HOME": str(self.home)}
-        process = subprocess.run(
-            [sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=env, timeout=timeout
-        )
-        output = json.loads(process.stdout) if process.stdout.strip() else None
-        return process.returncode, output, process.stderr
+        command = [sys.executable, str(SCRIPT), *args]
+        process = subprocess.run(command, capture_output=True, env=env, timeout=timeout, input=stdin.encode())
+        out, error = (part.decode(locale.getpreferredencoding(False)) for part in (process.stdout, process.stderr))
+        return process.returncode, json.loads(out) if out.strip() else None, error
 
-    def __call__(self, *args: str, timeout: float = 120) -> Any:
-        code, output, stderr = self.run(*args, timeout=timeout)
+    def __call__(self, *args: str, timeout: float = 120, stdin: str = "") -> Any:
+        code, output, stderr = self.run(*args, timeout=timeout, stdin=stdin)
         assert code == 0, f"sessions.py {' '.join(args)} failed ({code}): {stderr}"
         return output
 
-    def fails(self, *args: str) -> str:
-        code, _, stderr = self.run(*args)
+    def fails(self, *args: str, stdin: str = "") -> str:
+        code, _, stderr = self.run(*args, stdin=stdin)
         assert code != 0, f"sessions.py {' '.join(args)} unexpectedly succeeded"
         return stderr
 

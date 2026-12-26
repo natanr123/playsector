@@ -1,6 +1,6 @@
 {
   "name": "playsector",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Named, persistent and isolated browser sessions for Playwright: one Chrome profile per account or role, attached over CDP from playwright-cli, the Playwright MCP or scripts, with safe storage-state export and import.",
   "author": {
     "name": "natanr123",

@@ -623,11 +623,11 @@ def test_find_program_ignores_relative_path_entries(
 
 def test_browser_command_is_a_normal_launch(sessions: ModuleType, tmp_path: Path) -> None:
     executable, profile = tmp_path / "chrome", tmp_path / "profile"
-    driven = sessions.browser_command(executable, profile, 0, False, "https://shop.test/", ["--lang=de"])
+    driven = sessions.browser_command(executable, profile, 41235, False, "https://shop.test/", ["--lang=de"])
     assert driven == [
         str(executable),
         f"--user-data-dir={profile}",
-        "--remote-debugging-port=0",
+        "--remote-debugging-port=41235",
         "--no-first-run",
         "--no-default-browser-check",
         "--lang=de",
@@ -647,10 +647,49 @@ def test_browser_command_is_a_normal_launch(sessions: ModuleType, tmp_path: Path
     assert handover == [*signin[:-2], "--restore-last-session", *signin[-2:]]
 
 
-def test_create_sends_the_person_to_the_signin_window(cli: CLI) -> None:
-    # The window of `open` has a driver attached, and Google refuses a sign-in there.
+def test_open_never_gives_chrome_port_0(
+    cli: CLI, home: Path, sessions: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Chrome takes port 0 for ChromeDriver and tells every page that it is automated.
+    # Sites refuse to sign anyone in then, the person included.
+    class Started(Exception):
+        pass
+
+    def start(session: Any, command: list[str]) -> None:
+        raise Started(command)
+
+    cli("create", "shop")
+    monkeypatch.setattr(sessions, "start_browser", start)
+    with pytest.raises(Started) as started:
+        sessions.launch(sessions.Store(home).get("shop"), 0, True, "about:blank", [], 5)
+    ports = [switch for switch in started.value.args[0] if switch.startswith("--remote-debugging-port=")]
+    assert len(ports) == 1
+    assert int(ports[0].partition("=")[2]) >= 1024
+
+
+def test_create_keeps_the_sign_in_in_the_session_window(cli: CLI) -> None:
     following = cli("create", "shop")["next"]
-    assert following.startswith("run `signin shop <sign-in URL>` and let the person sign in in that window")
+    assert following.startswith("run `open shop <url>`. If the site needs a sign-in, do it in that window")
+
+
+@pytest.mark.parametrize(
+    ("piped", "refusal"),
+    [("", "nothing came in"), ("\n", "nothing came in"), ("user,secret\nshop,hunter2\n", "more than one line")],
+)
+def test_submit_password_takes_one_line(cli: CLI, piped: str, refusal: str) -> None:
+    cli("create", "shop")
+    message = cli.fails("submit-password", "shop", "--origin", "https://shop.test", stdin=piped)
+    assert refusal in message
+    assert "hunter2" not in message
+
+
+def test_submit_password_needs_https(cli: CLI) -> None:
+    cli("create", "shop")
+    assert "not HTTPS" in cli.fails("submit-password", "shop", "--origin", "http://shop.test", stdin="hunter2")
+    assert "not HTTPS" in cli.fails("submit-password", "shop", "--origin", "http://notlocalhost", stdin="hunter2")
+    # On this machine nobody is on the way, so the next check speaks up.
+    for origin in ("http://localhost:3000", "http://shop.localhost:3000", "http://127.0.0.1", "http://[::1]:3000"):
+        assert "not running" in cli.fails("submit-password", "shop", "--origin", origin, stdin="hunter2")
 
 
 def sleeper(*args: str) -> subprocess.Popen[bytes]:

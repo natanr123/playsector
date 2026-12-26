@@ -24,10 +24,12 @@ playwright-cli -s=shop-admin detach        # the browser keeps running
 
 - Use the same name in `--session` as the session, so `-s=<name>` always means the same identity.
 - After `sessions.py stop` or a restart the endpoint changes. Attach again with the new endpoint.
-- Attach only to an endpoint from `open`. A `signin` window has none, on purpose: the person signs in with nothing attached. If a page shows the session signed out, `detach`, run `sessions.py signin <name> <url>`, and attach again after `open`.
+- Attach only to an endpoint from `open`. A `signin` window has none, on purpose.
+- `detach` before the person signs in or answers a CAPTCHA in the window, and attach again to the same endpoint when they are done.
 - `close`, `close-all`, `kill-all`, `delete-data` and `open` act on browsers playwright-cli launched. Never use them on an attached session. Use `detach`, then `sessions.py stop`.
 - Do not run `playwright-cli list --all`. It prints the names and email addresses of every profile in the person's everyday browsers.
 - playwright-cli writes snapshots and logs to `.playwright-cli/` in the working directory. Make sure the project ignores it in git; snapshots contain page text.
+- Never type a password with it. It prints what it types, and most commands save a snapshot in `.playwright-cli/` that shows a filled password field. Use `sessions.py submit-password`.
 - In a signed-in session, avoid `cookie-*`, `localstorage-*` and `sessionstorage-*` commands, which print values. Use `sessions.py inspect <name>` instead.
 
 **When it is missing.** Ask the person to install it: `npm install -g @playwright/cli@latest`. Without permission for a global install, `npx @playwright/cli@latest <command>` runs the same CLI from npm's cache. Attached sessions carry over between calls, verified with 0.1.26. Projects with a recent Playwright also include it as `npx --no-install playwright cli`. If the person declines, use the MCP; without Node.js, use a Python script.
@@ -55,7 +57,7 @@ Use the MCP when playwright-cli cannot be installed or the person prefers the MC
    sessions.py open shop-buyer --port 9333 --replace   # switch: stops shop-admin, opens shop-buyer there
    ```
 
-   The MCP reconnects on its next tool call, verified with `@playwright/mcp` 0.0.87. Read the signed-in identity again after every switch. The same holds after a sign-in: `sessions.py signin <name> <url>` takes the session off the port while the person signs in, and `sessions.py open <name>` brings it back. Make no MCP browser call in between.
+   The MCP reconnects on its next tool call, verified with `@playwright/mcp` 0.0.87. Read the signed-in identity again after every switch. While the person signs in in the session's window, make no MCP browser call. `sessions.py signin <name> <url>` takes the session off the port until `sessions.py open <name>` brings it back.
 5. **Check the binding before trusting the tools.** The tab list from the MCP's `browser_tabs` must match `sessions.py status <name>`. If it does not, the MCP is driving another browser: check its `--cdp-endpoint` and restart it.
 
 Notes:
@@ -108,6 +110,6 @@ await browser.close(); // disconnects only
 
 Sessions open in a window by default. The person can watch, step in and sign in. `--headless` suits your own apps, CI and machines without a display, with these trade-offs:
 
-- Headless Chrome reports `navigator.webdriver = true`, and some sites block or challenge it. Sign-ins go through `signin`, which always opens a window.
+- Headless Chrome reports `navigator.webdriver = true`, and some sites block or challenge it. Sign in in a window first: `sessions.py open <name> <url> --headed`.
 - On Linux, headless and headed runs of one profile share the same OS-keyring cookie encryption (checked with Chrome 157), so a session signed in headed keeps working headless.
 - A running browser keeps its mode. Stop it before opening it in the other mode.

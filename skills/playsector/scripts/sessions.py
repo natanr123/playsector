@@ -41,15 +41,19 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 SCHEMA = 1
 LOOPBACK = "127.0.0.1"
+LOOPBACK_NAMES = ("localhost", LOOPBACK, "::1")
 IS_WINDOWS = os.name == "nt"
 
 NAME_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?")
 WINDOWS_RESERVED = {"con", "prn", "aux", "nul"} | {f"{p}{i}" for p in ("com", "lpt") for i in range(1, 10)}
 BROWSER_PATH_PATTERN = re.compile(r"/devtools/browser/[0-9A-Fa-f-]{8,64}")
 DEVTOOLS_LINE = re.compile(rb"DevTools listening on ws://127\.0\.0\.1:(\d{1,5})(/devtools/browser/[0-9A-Fa-f-]{8,64})")
+#: What Chrome logs when the port it was given is taken. It then runs on without
+#: DevTools, or with DevTools on the IPv6 loopback, which drivers do not try.
+PORT_TAKEN = re.compile(rb"Cannot start http server for devtools|DevTools listening on ws://\[::1\]:")
 
 #: Flags this tool owns, or that would weaken the session's security. They are
 #: refused in --chrome-arg, with the reason shown to the caller.
@@ -499,6 +503,15 @@ def port_open(port: int, timeout: float = 0.5) -> bool:
         return False
 
 
+def free_port() -> int:
+    """A free port, for Chrome to listen on. Chrome could find one itself, with
+    port 0, but it takes that for ChromeDriver and tells every page that it is
+    automated (`navigator.webdriver`). Sites then refuse to sign anyone in."""
+    with socket.socket() as probe:
+        probe.bind((LOOPBACK, 0))
+        return int(probe.getsockname()[1])
+
+
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -773,8 +786,29 @@ def blank_origin_page(cdp: CDP, origin: str) -> Iterator[str]:
 def evaluate(cdp: CDP, session: str, expression: str) -> Any:
     result = cdp.call("Runtime.evaluate", {"expression": expression, "returnByValue": True}, session=session)
     if "exceptionDetails" in result:
-        raise CDPError("script failed in the blank origin page")
+        raise CDPError("the script failed in the page")
     return result.get("result", {}).get("value")
+
+
+#: [how many visible fields match, how much is in them], also in open shadow
+#: roots. With `select`, the only match gets the focus, and its text is selected.
+FIND_FIELD = """((origin, selector, select) => {
+  try { document.createDocumentFragment().querySelector(selector); } catch { return [-1, 0]; }
+  const all = root => [...root.querySelectorAll('*')].flatMap(e => e.shadowRoot ? [e, ...all(e.shadowRoot)] : [e]);
+  const usable = e => e.matches(selector) && 'value' in e && !e.disabled && !e.readOnly
+    && e.offsetWidth > 1 && e.offsetHeight > 1 && getComputedStyle(e).visibility === 'visible';
+  const fields = location.origin === origin ? all(document).filter(usable) : [];
+  if (select && fields.length === 1) { fields[0].focus(); fields[0].select(); }
+  return [fields.length, fields.reduce((sum, e) => sum + e.value.length, 0)];
+})"""
+
+
+def find_field(cdp: CDP, tab: str, origin: str, selector: str, select: bool = False) -> tuple[int, int]:
+    arguments = ", ".join(json.dumps(value) for value in (origin, selector, select))
+    count, length = evaluate(cdp, tab, f"{FIND_FIELD}({arguments})")
+    if count < 0:
+        raise UserError(f"--field {selector!r} is not a CSS selector")
+    return int(count), int(length)
 
 
 # --------------------------------------------------------------------------- browsers
@@ -1248,11 +1282,10 @@ class Session:
         return [note for note in notes if note]
 
     # -- liveness. Each launch gets a fresh browser id in its DevTools path. The
-    # (port, path) pair comes from runtime.json, from Chrome's DevToolsActivePort
-    # (written only for --remote-debugging-port=0), or from the "DevTools
-    # listening on" line Chrome prints at startup into chrome.log. None of these
-    # is trusted alone: the endpoint is live only if the profile is held by a
-    # running browser AND the port answers with that same browser id.
+    # (port, path) pair comes from runtime.json, or from the "DevTools listening
+    # on" line Chrome prints at startup into chrome.log. Neither is trusted
+    # alone: the endpoint is live only if the profile is held by a running
+    # browser AND the port answers with that same browser id.
     def candidates(self) -> list[tuple[int, str]]:
         found: list[tuple[int, str]] = []
         with contextlib.suppress(UserError):
@@ -1263,10 +1296,6 @@ class Session:
                 and BROWSER_PATH_PATTERN.fullmatch(str(runtime.get("path", "")))
             ):
                 found.append((runtime["port"], runtime["path"]))
-        with contextlib.suppress(OSError, UnicodeDecodeError, ValueError):
-            lines = (self.profile / "DevToolsActivePort").read_text(encoding="utf-8").split()
-            if len(lines) >= 2 and BROWSER_PATH_PATTERN.fullmatch(lines[1]):
-                found.append((int(lines[0]), lines[1]))
         with contextlib.suppress(OSError):
             with open(self.log_path, "rb") as log:
                 matches = DEVTOOLS_LINE.findall(log.read(256 * 1024))
@@ -1410,7 +1439,8 @@ def browser_command(
     restore: bool = False,
 ) -> list[str]:
     """Chrome's command line: the switches of a person's own launch script, plus
-    the DevTools port. A sign-in window (port None) gets no port at all.
+    the DevTools port, never 0 (see `free_port`). A sign-in window (port None)
+    gets no port at all.
     `restore` reopens the last tabs, and with them Chrome keeps the cookies that
     otherwise end when it closes: some sites have no other sign-in cookie."""
     args = [str(executable), f"--user-data-dir={profile}"]
@@ -1466,9 +1496,17 @@ def start_browser(session: Session, args: list[str]) -> subprocess.Popen[bytes]:
 def launch(
     session: Session, port: int, headless: bool, url: str, extra: list[str], timeout: float, restore: bool = False
 ) -> Endpoint:
+    """Start the session's browser for driving, on `port`, or on any free port if that is 0."""
     meta = session.meta
     channel, executable = prepare_launch(session, headless, extra)
-    process = start_browser(session, browser_command(executable, session.profile, port, headless, url, extra, restore))
+
+    def start() -> subprocess.Popen[bytes]:
+        chosen = port or free_port()
+        return start_browser(
+            session, browser_command(executable, session.profile, chosen, headless, url, extra, restore)
+        )
+
+    process = start()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         endpoint = session.endpoint()
@@ -1493,8 +1531,31 @@ def launch(
                 f"the browser exited during startup (code {process.returncode}). "
                 f"Last lines of {session.log_path}:\n{log_tail(session.log_path)}"
             )
+        if port_was_taken(session):
+            discard(process)
+            if port:
+                raise UserError(f"port {port} is used by another program. Choose another --port or 'auto'")
+            process = start()  # another program was faster: try the next free port
         time.sleep(0.2)
     raise UserError(f"the browser did not open its DevTools endpoint within {timeout:.0f}s. See {session.log_path}")
+
+
+def port_was_taken(session: Session) -> bool:
+    """Whether the browser just started says it could not listen on its port."""
+    try:
+        return PORT_TAKEN.search(session.log_path.read_bytes()) is not None
+    except OSError:
+        return False
+
+
+def discard(process: subprocess.Popen[bytes]) -> None:
+    """End a browser that this command started a moment ago."""
+    quit_browser(process.pid)
+    try:
+        process.wait(5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(5)
 
 
 #: What `signin` and `status` say about a sign-in window.
@@ -1512,8 +1573,7 @@ def launch_signin(
 ) -> int:
     """Start the session's browser for the person to sign in: an ordinary window
     with no DevTools port, so no driver can attach and no program can read what
-    they type. Google and others refuse a sign-in while a driver is attached.
-    Returns the browser's pid. `headless` is for tests only."""
+    they type. Returns the browser's pid. `headless` is for tests only."""
     if not headless and display_problem(False):
         raise UserError(NO_SIGNIN_DISPLAY)
     meta = session.meta
@@ -1818,9 +1878,8 @@ def cmd_create(args: argparse.Namespace) -> None:
     if warnings or store.notes:
         out["warnings"] = warnings + store.notes
     out["next"] = (
-        f"run `signin {args.name} <sign-in URL>` and let the person sign in in that window. Run "
-        f"`open {args.name} <url>` instead if the task needs no account, or if the person asked you to sign in with "
-        "a login they gave you"
+        f"run `open {args.name} <url>`. If the site needs a sign-in, do it in that window: you, if the person gave you "
+        "the login, or else the person"
     )
     emit(out)
 
@@ -1887,9 +1946,9 @@ def cmd_open(args: argparse.Namespace) -> None:
             f"`set {session.name} --account ...`"
         )
         out["if_signed_out"] = (
-            f"run `signin {session.name} <url>` and let the person sign in in the window it opens, never in this one: "
-            "Google and others refuse a sign-in while a driver is attached. Sign in here yourself only with a login "
-            "the person gave you for this site"
+            "sign in in this window: you, once, with a login the person gave you (`submit-password`), or else the "
+            "person. Leave CAPTCHAs, 2-step codes and pages such as Google's to them. If the site refuses the "
+            f"browser, do not try again: run `signin {session.name} <url>` and let the person sign in there"
         )
         if warnings:
             out["warnings"] = warnings
@@ -2058,6 +2117,92 @@ def cmd_inspect(args: argparse.Namespace) -> None:
             "note": "names and expiry only; values are never printed",
         }
     )
+
+
+def piped_password() -> str:
+    """The password on stdin. It is never printed, not even in an error."""
+    if sys.stdin.isatty():
+        raise UserError("pipe the password in: <command that prints only the password> | sessions.py submit-password …")
+    try:
+        value = sys.stdin.buffer.read(64 * 1024).decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise UserError("the input is not UTF-8 text") from None
+    value = re.sub(r"\r?\n\Z", "", value)
+    if not value:
+        raise UserError("nothing came in on stdin: check the command that prints the password")
+    if any(ord(character) < 32 for character in value):
+        raise UserError("the input is more than one line: pipe in only the password")
+    return value
+
+
+def tab_with_field(
+    cdp: CDP, endpoint: Endpoint, name: str, origin: str, selector: str, timeout: float
+) -> tuple[str, str]:
+    """Attach to the tab of `origin` that shows the one field to type in, once it does.
+    Returns the DevTools session and the id of the tab."""
+    deadline = time.monotonic() + timeout
+    problem = ""
+    while True:
+        problem = (
+            f"no tab of {name} is on {origin}. Open the site's sign-in page. If that is on another address, make sure "
+            "the login is for that address before you change --origin"
+        )
+        for listed in http_json(endpoint.port, "/json/list") or []:  # the tab used last comes first
+            if listed.get("type") != "page" or origin_of(str(listed.get("url", ""))) != origin:
+                continue
+            problem = f"no visible field matches {selector!r} on {origin}. Choose the password field with --field"
+            tab = cdp.call("Target.attachToTarget", {"targetId": listed["id"], "flatten": True})["sessionId"]
+            count = 0
+            with contextlib.suppress(CDPError):  # the page is still loading
+                count = find_field(cdp, tab, origin, selector)[0]
+            if count == 1:
+                return tab, listed["id"]
+            if count:
+                raise UserError(f"{count} visible fields match {selector!r} on {origin}. Choose one with --field")
+            with contextlib.suppress(CDPError):
+                cdp.call("Target.detachFromTarget", {"sessionId": tab})
+        if time.monotonic() > deadline:
+            raise UserError(problem)
+        time.sleep(0.25)
+
+
+def cmd_submit_password(args: argparse.Namespace) -> None:
+    store = store_of(args)
+    session = store.get(args.name)
+    host = urllib.parse.urlsplit(args.origin).hostname or ""
+    if not args.origin.startswith("https://") and host not in LOOPBACK_NAMES and not host.endswith(".localhost"):
+        raise UserError(f"{args.origin} is not HTTPS: anyone on the way could read the password")
+    password = piped_password()
+    endpoint = running_endpoint(session)
+    page = (args.origin, args.field)
+    with CDP(endpoint.ws) as cdp:
+        tab, target = tab_with_field(cdp, endpoint, session.name, *page, args.timeout)
+        # Pages act on a field only while they believe that they have the focus.
+        cdp.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, session=tab)
+        find_field(cdp, tab, *page, select=True)
+        cdp.call("Input.insertText", {"text": password}, session=tab)
+        if find_field(cdp, tab, *page) != (1, len(password.encode("utf-16-le")) // 2):
+            raise UserError("the page did not take the password as it is, so it was not submitted. Reload the page")
+        time.sleep(0.3)  # many pages enable their button only when they have seen a password
+        enter = {"key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r", "unmodifiedText": "\r"}
+        with contextlib.suppress(CDPError):  # the page may be gone before it answers
+            for event in ("keyDown", "keyUp"):
+                cdp.call("Input.dispatchKeyEvent", {"type": event, **enter}, session=tab)
+        left, deadline = True, time.monotonic() + args.timeout
+        while left and time.monotonic() < deadline:
+            time.sleep(0.25)
+            try:
+                left = find_field(cdp, tab, *page)[1] > 0
+            except CDPError:  # between two pages, or a sign-in popup that has closed
+                left = any(listed.get("id") == target for listed in http_json(endpoint.port, "/json/list") or [])
+    out = {"session": session.name, "submitted": True, "still_in_page": left, "tabs": session.tabs(endpoint)}
+    out["next"] = (
+        "the password is still in the page, so the site has not taken it: an error, a CAPTCHA or a slow page. Look "
+        "with a screenshot: a snapshot shows the password, and playwright-cli saves one after most commands"
+        if left
+        else "read on the page who is signed in. If the site rejected the login, stop and tell the person"
+    )
+    emit(out)
 
 
 def default_state_path(session: Session) -> Path:
@@ -2475,7 +2620,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     add("list", cmd_list, "list sessions and whether each is running")
 
-    command = add("create", cmd_create, "create a session (an empty profile); the person signs in with `signin`")
+    command = add("create", cmd_create, "create a session (an empty profile), signed out until someone signs in")
     command.add_argument("name", type=session_name)
     command.add_argument("--purpose", help="what the session is for, e.g. 'GitHub work account'")
     command.add_argument("--account", help="the identity to verify on the page, e.g. 'github.com: @octocat'")
@@ -2496,7 +2641,7 @@ def build_parser() -> argparse.ArgumentParser:
     command = add(
         "signin",
         cmd_signin,
-        "open a session in an ordinary window with no DevTools port, for the person to sign in; "
+        "open a session in a window with no DevTools port, for the person to sign in with nothing able to attach; "
         "`open` then closes it and reopens the session for driving",
     )
     command.add_argument("name", type=session_name)
@@ -2527,6 +2672,20 @@ def build_parser() -> argparse.ArgumentParser:
     command = add("remove", cmd_remove, "delete a session and its sign-ins (asks for --yes)")
     command.add_argument("name", type=session_name)
     command.add_argument("--yes", action="store_true", help="confirm deletion")
+
+    command = add(
+        "submit-password",
+        cmd_submit_password,
+        "type a password from stdin into the open sign-in page and press Enter, without printing it",
+    )
+    command.add_argument("name", type=session_name)
+    command.add_argument(
+        "--origin", type=web_origin, required=True, help="the site the login is for; it is typed nowhere else"
+    )
+    command.add_argument(
+        "--field", default="input[type=password]", metavar="CSS", help="the field (default: %(default)s)"
+    )
+    command.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the field, then for the site")
 
     command = add("inspect", cmd_inspect, "cookie domains, names and expiry of a running session (no values)")
     command.add_argument("name", type=session_name)

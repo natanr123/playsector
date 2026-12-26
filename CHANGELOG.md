@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 0.8.0 - 2026-12-26
+
+- Fixed: in the window of `open`, Chrome told every page that it was automated (`navigator.webdriver`), and sites refuse sign-ins from such a browser: TikTok with "Maximum number of attempts reached" at the first try, Google with "This browser or app may not be secure". The helper let Chrome pick its port, with `--remote-debugging-port=0`, which Chrome takes for ChromeDriver. The helper now picks the port. After updating, restart running sessions once: `stop`, then `open`.
+- Sign-ins happen in the session's own window again, with nothing to close or reopen. The agent signs in with a login it was given, or you do it there yourself, and you finish a CAPTCHA or a 2-step code in place. `signin` is for sites that refuse that window too, and for passwords that no program should be able to read.
+- New `submit-password <name> --origin <site>` types a password from stdin into the open sign-in page and presses Enter, only on that site and without printing it. So an agent can sign in with a login you keep in a file or a password manager. playwright-cli prints what it types, and saves snapshots that show a filled password field.
+- If another program takes the port while Chrome starts, `open` uses another one. With a pinned port it says so at once. Before, it waited 30 seconds and left the browser running.
+
 ## 0.7.1 - 2026-12-24
 
 - Fixed: on Linux, closing the sign-in window could lose a sign-in from the last half minute, even one meant to last. The helper closed Chrome with SIGTERM, which Chrome takes for the end of the desktop session, so it exits at once. It now quits Chrome as its own menu does, and waits for the process to end before it opens the session again.

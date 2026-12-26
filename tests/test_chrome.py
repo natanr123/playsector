@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -238,24 +239,145 @@ def test_playwright_attaches_and_loads_exported_state(cli: CLI, site: str, tmp_p
     assert cli("status", "pw")["status"] == "running", "closing a CDP connection must not stop the session"
 
 
-SIGNIN = """\
-import importlib.util, sys
+#: As people have them: characters that shells, dotenv files and JavaScript treat specially.
+PASSWORD = "pä#s 'w\"o`$rd\\ €"
+
+SIGN_IN_PAGE = """<!doctype html><title>sign in</title>
+<form method="post" action="{path}"><input name="username" value="shop"><input name="password" type="password">
+<input name="decoy" type="password" style="display:none"><button disabled>Log in</button></form>
+<script>
+const field = document.querySelector("[name=password]"), button = document.querySelector("button");
+field.addEventListener("input", () => setTimeout(() => button.disabled = !field.value, 100));
+</script>"""
+PAGES = {
+    "/login": SIGN_IN_PAGE.format(path="/login"),
+    "/rejects": SIGN_IN_PAGE.format(path="/rejects").replace("<form", "<form onsubmit='return false'"),
+    "/two": "<input type=password id=old><input type=password id=new>",
+    "/shadow": "<div></div><script>document.querySelector('div').attachShadow({mode: 'open'}).innerHTML = "
+    "`<form method=post action=/login><input name=password type=password></form>`</script>",
+    "/home": "signed in",
+}
+
+
+@pytest.fixture
+def login_site() -> Iterator[tuple[str, list[str]]]:
+    """A site with sign-in pages. Returns its origin and the passwords it was sent."""
+    received: list[str] = []
+
+    class Login(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(PAGES.get(self.path, "").encode())
+
+        def do_POST(self) -> None:
+            form = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            received.extend(form["password"])
+            self.send_response(303)
+            self.send_header("Location", "/home")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Login)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", received
+    server.shutdown()
+    server.server_close()
+
+
+def test_submit_password(cli: CLI, login_site: tuple[str, list[str]]) -> None:
+    site, received = login_site
+    cli("create", "shop", "--headless")
+    for page in ("/login", "/shadow"):
+        cli("open", "shop", site + page)
+        done = cli("submit-password", "shop", "--origin", site, stdin=PASSWORD + "\n")
+        assert (done["submitted"], done["still_in_page"]) == (True, False)
+        assert done["tabs"][0]["url"] == f"{site}/home"
+        assert received == [PASSWORD]
+        assert PASSWORD not in json.dumps(done, ensure_ascii=False)
+        received.clear()
+    # The site keeps the page, as with a wrong password or a CAPTCHA. The agent has to know, because
+    # the next snapshot of its driver would show the password.
+    cli("open", "shop", f"{site}/rejects")
+    kept = cli("submit-password", "shop", "--origin", site, "--timeout", "3", stdin=PASSWORD)
+    assert (kept["submitted"], kept["still_in_page"]) == (True, True)
+    assert "screenshot" in kept["next"]
+
+
+def test_a_password_goes_only_where_it_belongs(cli: CLI, login_site: tuple[str, list[str]]) -> None:
+    site, received = login_site
+    cli("create", "shop", "--headless")
+
+    def refused(*args: str) -> str:
+        message = cli.fails("submit-password", "shop", "--timeout", "1", *args, stdin=PASSWORD)
+        assert PASSWORD not in message
+        return message
+
+    assert "not running" in refused("--origin", site)
+    cli("open", "shop", f"{site}/two")
+    assert "no tab of shop is on https://shop.test" in refused("--origin", "https://shop.test")
+    assert "no tab of shop is on http://localhost:" in refused("--origin", site.replace("127.0.0.1", "localhost"))
+    assert "2 visible fields match" in refused("--origin", site)
+    assert "no visible field matches 'input[name=pin]'" in refused("--origin", site, "--field", "input[name=pin]")
+    assert "is not a CSS selector" in refused("--origin", site, "--field", "input[")
+    assert cli("submit-password", "shop", "--origin", site, "--field", "#new", "--timeout", "1", stdin=PASSWORD)
+    assert received == []
+
+
+LOAD = """\
+import importlib.util, socket, sys
 from pathlib import Path
 spec = importlib.util.spec_from_file_location("playsector_sessions", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 session = module.Store(Path(sys.argv[2])).get(sys.argv[3])
-print(module.launch_signin(session, sys.argv[4], [], 60, headless=True))
 """
 
 
+def run_helper(code: str, home: Path, name: str, *args: str) -> list[str]:
+    """Run code against the helper's own functions, with the session as `session`, and return what it
+    prints. It runs in a process that exits as a command does, so a browser it starts is not a child
+    of this test."""
+    command = [sys.executable, "-B", "-c", LOAD + code, str(SCRIPT), str(home), name, *args]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.splitlines()
+
+
 def start_signin(home: Path, name: str, url: str = "about:blank") -> int:
-    """`signin` needs a display, so start its browser headless through the helper's own function, in
-    a process that exits as the command does: the browser must not be a child of this test."""
-    command = [sys.executable, "-B", "-c", SIGNIN, str(SCRIPT), str(home), name, url]
-    started = subprocess.run(command, capture_output=True, text=True, timeout=120)
-    assert started.returncode == 0, started.stderr
-    return int(started.stdout)
+    """`signin` needs a display, so start its browser headless."""
+    return int(
+        run_helper("print(module.launch_signin(session, sys.argv[4], [], 60, headless=True))", home, name, url)[0]
+    )
+
+
+TAKEN = """\
+squatter = socket.socket()
+squatter.bind(("127.0.0.1", 0))
+squatter.listen(1)
+taken = squatter.getsockname()[1]
+try:
+    module.launch(session, taken, True, "about:blank", [], 60)
+except module.UserError as error:
+    print(error)
+print(session.profile_in_use())
+find, first = module.free_port, [taken]
+module.free_port = lambda: first.pop() if first else find()
+print(module.launch(session, 0, True, "about:blank", [], 60).port not in (0, taken))
+"""
+
+
+def test_a_port_taken_while_chrome_starts(cli: CLI, home: Path) -> None:
+    # Chrome then runs on without a DevTools port that drivers can reach.
+    cli("create", "late", "--headless")
+    refusal, left_running, moved = run_helper(TAKEN, home, "late")
+    assert "used by another program" in refusal
+    assert left_running == "False", "a pinned port that is taken must not leave a browser behind"
+    assert moved == "True", "without a pinned port, the next free one must do"
+    assert cli("status", "late")["status"] == "running"
 
 
 def test_signin_window_has_no_devtools_port(cli: CLI, home: Path, sessions: ModuleType) -> None:
@@ -327,9 +449,92 @@ def test_sign_in_survives_the_change_of_window(
     opened = cli("open", "visitor", f"{url}/orders")
     eventually(lambda: "/orders" in asked)
     assert asked["/orders"] == "visitor=known"
-    # Whatever is recorded about the account, `open` says where the person signs in: not in this window.
+    # Whatever is recorded about the account, `open` says what to do when the session is signed out.
     assert "'door: known'" in opened["verify"]
     assert "`signin visitor <url>`" in opened["if_signed_out"]
+
+
+@pytest.fixture
+def hidden_display(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A screen that nobody looks at, for tests that need real windows."""
+    if not sys.platform.startswith("linux"):
+        if not os.environ.get("CI"):
+            pytest.skip("it would open windows on this desktop")
+        yield
+        return
+    xvfb = shutil.which("Xvfb")
+    if xvfb is None:
+        assert not os.environ.get("CI"), "install xvfb: without it nothing tests a real window"
+        pytest.skip("needs Xvfb")
+    reading, writing = os.pipe()
+    command = [xvfb, "-displayfd", str(writing), "-screen", "0", "1280x800x24", "-nolisten", "tcp"]
+    screen = subprocess.Popen(command, pass_fds=[writing], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os.close(writing)
+    with open(reading) as number:
+        monkeypatch.setenv("DISPLAY", f":{number.readline().strip()}")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
+    yield
+    screen.terminate()
+    screen.wait(10)
+
+
+@pytest.fixture
+def witness() -> Iterator[tuple[str, dict[str, str]]]:
+    """A page that reports by itself whether Chrome tells it that it is automated, so nothing has to
+    attach to find out. Returns its URL, and what the page at each path was told."""
+    told: dict[str, str] = {}
+
+    class Witness(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            page, _, webdriver = self.path.strip("/").partition("/")
+            if webdriver:
+                told[page] = webdriver
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<script>new Image().src = location.pathname + '/' + navigator.webdriver</script>")
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Witness)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", told
+    server.shutdown()
+    server.server_close()
+
+
+#: Chrome would otherwise look for the developer's own Wayland desktop.
+WINDOWED = ["--chrome-arg=--ozone-platform=x11"] if sys.platform.startswith("linux") else []
+
+
+def test_pages_see_an_ordinary_browser(hidden_display: None, cli: CLI, witness: tuple[str, dict[str, str]]) -> None:
+    """Sites refuse to sign anyone in, the person included, in a browser that says it is automated."""
+    url, told = witness
+    cli("create", "shop", *WINDOWED)
+    cli("open", "shop", f"{url}/opened")
+    eventually(lambda: "opened" in told)
+    assert cli("signin", "shop", f"{url}/signin")["status"] == "signing-in"
+    eventually(lambda: "signin" in told)
+    assert cli("open", "shop", f"{url}/reopened")["closed_signin_window"] is True
+    eventually(lambda: "reopened" in told)
+    assert told == {"opened": "false", "signin": "false", "reopened": "false"}
+
+
+def test_pages_see_an_ordinary_browser_while_driven(
+    hidden_display: None, cli: CLI, witness: tuple[str, dict[str, str]]
+) -> None:
+    sync_api = pytest.importorskip("playwright.sync_api")
+    url, told = witness
+    cli("create", "shop", *WINDOWED)
+    endpoint = cli("open", "shop")["endpoint"]
+    with sync_api.sync_playwright() as playwright:
+        browser = playwright.chromium.connect_over_cdp(endpoint)
+        browser.contexts[0].pages[0].goto(f"{url}/driven")
+        eventually(lambda: "driven" in told)
+        browser.close()
+    assert told == {"driven": "false"}
 
 
 STAND_IN = """#!{python}
