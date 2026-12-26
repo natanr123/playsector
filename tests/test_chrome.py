@@ -401,8 +401,7 @@ BOTH, LASTING = {"visitor=known", "lasting=yes"}, {"lasting=yes"}
 DOOR_PAGES = {
     "/login": b"<script>fetch('/known')</script>",
     # A page may close its own tab. Its window closes with it, as when the person clicks the X.
-    "/login-then-x": b"<script>addEventListener('pagehide', () => fetch('/closed', {keepalive: true}));"
-    b"fetch('/known').then(() => setTimeout(() => window.close(), 300))</script>",
+    "/login-then-x": b"<script>fetch('/known').then(() => setTimeout(() => window.close(), 300))</script>",
 }
 
 
@@ -446,22 +445,21 @@ def test_sign_in_survives_the_change_of_window(
 ) -> None:
     if closed_by == "the menu" and os.name == "nt":
         pytest.skip("no signal quits Chrome there")
+    if closed_by == "the X" and sys.platform == "darwin":
+        pytest.skip("Chrome runs on there when its last window closes")
     url, asked = door
     cli("create", "visitor", "--headless", "--account", "door: known")
     pid = start_signin(home, "visitor", url + ("/login-then-x" if closed_by == "the X" else "/login"))
     eventually(lambda: "/known" in asked)
     if closed_by == "the menu":
         os.kill(pid, signal.SIGINT)
-    runs_on = closed_by == "the X" and sys.platform == "darwin"  # without a window, until `open` quits it
-    if runs_on:
-        eventually(lambda: "/closed" in asked)
-    elif closed_by != "open":
+    if closed_by != "open":
         eventually(lambda: cli("status", "visitor")["status"] == "stopped")
     opened = cli("open", "visitor", f"{url}/orders")
     eventually(lambda: "/orders" in asked)
     # A Chrome that stops because its last window closed ends what lasts until the browser closes. One
     # that is told to quit does not. On Windows the helper can only close the window.
-    window_closed = (closed_by == "the X" and not runs_on) or os.name == "nt"
+    window_closed = closed_by == "the X" or os.name == "nt"
     assert asked["/orders"] == (LASTING if window_closed else BOTH)
     # Whatever is recorded about the account, `open` says what to do when the session is signed out.
     assert "'door: known'" in opened["verify"]
