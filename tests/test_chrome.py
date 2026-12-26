@@ -392,30 +392,36 @@ def test_signin_window_has_no_devtools_port(cli: CLI, home: Path, sessions: Modu
     if sys.platform.startswith("linux"):
         assert b"--remote-debugging" not in Path(f"/proc/{pid}/cmdline").read_bytes()
     assert "Wait until they are done" in cli.fails("export-state", "signer")
-    if os.name == "nt":
-        # Headless Chrome has no window to take a close request, so only a kill ends it here.
-        assert cli("stop", "signer", "--force", "--timeout", "2")["results"][0]["method"] == "kill"
-        return
     opened = cli("open", "signer")
     assert (opened["status"], opened["closed_signin_window"]) == ("running", True)
     assert not sessions.runs_profile(pid, profile)
 
 
+BOTH, LASTING = {"visitor=known", "lasting=yes"}, {"lasting=yes"}
+DOOR_PAGES = {
+    "/login": b"<script>fetch('/known')</script>",
+    # A page may close its own tab. Its window closes with it, as when the person clicks the X.
+    "/login-then-x": b"<script>addEventListener('pagehide', () => fetch('/closed', {keepalive: true}));"
+    b"fetch('/known').then(() => setTimeout(() => window.close(), 300))</script>",
+}
+
+
 @pytest.fixture
-def door() -> Iterator[tuple[str, dict[str, str]]]:
-    """A site that knows a visitor only until the browser closes: its cookie has no expiry.
+def door() -> Iterator[tuple[str, dict[str, set[str]]]]:
+    """A site that signs a visitor in twice: until the browser closes, and for a day.
     Returns its URL, and the cookies that each path was last asked with."""
-    asked: dict[str, str] = {}
+    asked: dict[str, set[str]] = {}
 
     class Door(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            asked[self.path] = self.headers.get("Cookie", "")
+            asked[self.path] = set(self.headers.get("Cookie", "").split("; "))
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
-            if self.path == "/login":
+            if self.path.startswith("/login"):
                 self.send_header("Set-Cookie", "visitor=known; Path=/")
+                self.send_header("Set-Cookie", "lasting=yes; Path=/; Max-Age=86400")
             self.end_headers()
-            self.wfile.write(b"<title>door</title><img src=/known>" if self.path == "/login" else b"ok")
+            self.wfile.write(DOOR_PAGES.get(self.path, b"ok"))
 
         def log_message(self, *args: object) -> None:
             pass
@@ -434,21 +440,29 @@ def eventually(happened: Callable[[], bool]) -> None:
         time.sleep(0.1)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="headless Chrome on Windows can only be killed, which can lose new cookies")
-@pytest.mark.parametrize("closed_by", ["open", "the person"])
+@pytest.mark.parametrize("closed_by", ["open", "the menu", "the X"])
 def test_sign_in_survives_the_change_of_window(
-    cli: CLI, home: Path, door: tuple[str, dict[str, str]], closed_by: str
+    cli: CLI, home: Path, door: tuple[str, dict[str, set[str]]], closed_by: str
 ) -> None:
+    if closed_by == "the menu" and os.name == "nt":
+        pytest.skip("no signal quits Chrome there")
     url, asked = door
     cli("create", "visitor", "--headless", "--account", "door: known")
-    pid = start_signin(home, "visitor", f"{url}/login")
-    eventually(lambda: asked.get("/known") == "visitor=known")
-    if closed_by == "the person":
-        os.kill(pid, signal.SIGINT)  # quits Chrome as its menu does
+    pid = start_signin(home, "visitor", url + ("/login-then-x" if closed_by == "the X" else "/login"))
+    eventually(lambda: "/known" in asked)
+    if closed_by == "the menu":
+        os.kill(pid, signal.SIGINT)
+    runs_on = closed_by == "the X" and sys.platform == "darwin"  # without a window, until `open` quits it
+    if runs_on:
+        eventually(lambda: "/closed" in asked)
+    elif closed_by != "open":
         eventually(lambda: cli("status", "visitor")["status"] == "stopped")
     opened = cli("open", "visitor", f"{url}/orders")
     eventually(lambda: "/orders" in asked)
-    assert asked["/orders"] == "visitor=known"
+    # A Chrome that stops because its last window closed ends what lasts until the browser closes. One
+    # that is told to quit does not. On Windows the helper can only close the window.
+    window_closed = (closed_by == "the X" and not runs_on) or os.name == "nt"
+    assert asked["/orders"] == (LASTING if window_closed else BOTH)
     # Whatever is recorded about the account, `open` says what to do when the session is signed out.
     assert "'door: known'" in opened["verify"]
     assert "`signin visitor <url>`" in opened["if_signed_out"]
@@ -507,6 +521,23 @@ def witness() -> Iterator[tuple[str, dict[str, str]]]:
 
 #: Chrome would otherwise look for the developer's own Wayland desktop.
 WINDOWED = ["--chrome-arg=--ozone-platform=x11"] if sys.platform.startswith("linux") else []
+
+
+def test_sign_in_survives_between_real_windows(
+    hidden_display: None, cli: CLI, door: tuple[str, dict[str, set[str]]]
+) -> None:
+    url, asked = door
+    cli("create", "visitor", *WINDOWED)
+    cli("open", "visitor", f"{url}/login")
+    eventually(lambda: "/known" in asked)
+    cli("signin", "visitor", f"{url}/later")
+    eventually(lambda: "/later" in asked)
+    assert asked["/later"] == BOTH
+    assert cli("open", "visitor", f"{url}/orders")["closed_signin_window"] is True
+    eventually(lambda: "/orders" in asked)
+    assert asked["/orders"] == (LASTING if os.name == "nt" else BOTH)
+    cli("signin", "visitor", f"{url}/again")
+    assert cli("stop", "visitor")["results"][0]["method"] == "quit"
 
 
 def test_pages_see_an_ordinary_browser(hidden_display: None, cli: CLI, witness: tuple[str, dict[str, str]]) -> None:

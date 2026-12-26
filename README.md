@@ -136,7 +136,7 @@ When the helper makes a session folder, it records the folder's random id in a p
 
 This is an ordinary start, not a disguise. playsector does not patch the browser, fake what pages see or imitate a person's typing. A site can still notice an attached driver and refuse it, and some sites forbid automated use in their terms.
 
-`signin` starts the same browser on the same profile without `--remote-debugging-port`. Nothing can attach to that window, so passwords and codes stay between you and the site. When a session moves between this window and the driven one, Chrome gets `--restore-last-session`, because it otherwise drops the cookies that a site ends when the browser closes. The helper closes the window later only after checking that the recorded process still holds the profile and has it on its command line, so a reused process id is never signalled.
+`signin` starts the same browser on the same profile without `--remote-debugging-port`. Nothing can attach to that window, so passwords and codes stay between you and the site. When a session moves between this window and the driven one, Chrome gets `--restore-last-session`, because it otherwise drops the cookies that a site ends when the browser closes. On Linux and Windows, such a sign-in is still lost if you close the window yourself. On Windows it is also lost when the helper closes the sign-in window, because it can only do the same. Lasting sign-ins are always kept. The helper closes the window later only after checking that the recorded process still holds the profile and has it on its command line, so a reused process id is never signalled.
 
 **Why not `launchPersistentContext`?** A browser launched by Playwright adds automation switches and stores cookies with `--password-store=basic` and `--use-mock-keychain` (Playwright 1.66 default arguments). Sign-in pages can refuse it. Its cookie encryption also differs from a normal Chrome, so the two cannot share a profile. playwright-cli's own `--persistent` sessions are launched the same way. This project launches Chrome normally and lets every Playwright client attach.
 
@@ -156,7 +156,7 @@ The DevTools protocol has no authentication, so local processes can drive a runn
 
 ## Compatibility
 
-Tested on Linux (Ubuntu, Google Chrome 157) with Python 3.9 and 3.13, Playwright 1.66, `@playwright/mcp` 0.0.87 and `@playwright/cli` 0.1.26. The CI workflow runs the same tests, including real headless Chrome, on Linux, macOS and Windows.
+Tested on Linux (Ubuntu, Google Chrome 157) with Python 3.9 and 3.13, Playwright 1.66, `@playwright/mcp` 0.0.87 and `@playwright/cli` 0.1.26. The CI workflow runs the same tests, with headless Chrome and with real windows, on Linux, macOS and Windows.
 
 ## Development
 

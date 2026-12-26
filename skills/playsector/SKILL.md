@@ -57,7 +57,7 @@ sessions.py open shop-admin https://staging.shop.test/login
 ```
 
 - **You were given the login.** The person said where it is, such as a password file, or the project keeps it for this (env files, a secret manager). Sign in yourself. Do not hand it to the person or ask them to confirm.
-- **You were not.** Detach, and ask the person to sign in in that window.
+- **You were not.** Detach, and ask the person to sign in in that window and to leave it open.
 - **A CAPTCHA or other human check, a 2-step code, a consent screen, or a page of Google, Apple, Microsoft or another provider** is for the person, also in the middle of your own sign-in. Detach, leave the page as it is, and ask them to finish it there.
 
 The person need not report back. `sessions.py status shop-admin` lists the tabs without attaching to them: look every few seconds, and go on when the sign-in page is gone.
@@ -82,7 +82,7 @@ Some sites refuse the browser rather than the login: "This browser or app may no
 sessions.py signin shop-admin https://staging.shop.test/login
 ```
 
-This reopens the session in a window without a DevTools port. No driver can attach to it, and no program on the machine can read what the person types, so use it too when they want that for a password. `status` shows `signing-in` until they are done. Then `sessions.py open shop-admin` closes that window and reopens the session, signed in, for driving. Sign-ins carry over both ways, even those a site ends when the browser closes, and tabs from before may reopen.
+This reopens the session in a window without a DevTools port. No driver can attach to it, and no program on the machine can read what the person types, so use it too when they want that for a password. You cannot see its tabs, so ask them to leave it open and to tell you when they are done. Then `sessions.py open shop-admin` closes that window and reopens the session, signed in, for driving. Tabs from before may reopen.
 
 ## Open, attach, verify
 

@@ -36,7 +36,7 @@ Start with `sessions.py doctor` and `sessions.py status <name>`. A failed start 
 
 - **The profile was opened by Playwright's own launcher** (`launchPersistentContext`, the MCP with `--user-data-dir`, `playwright-cli open --profile`). That launcher stores cookies with different encryption, and the real sign-ins become unreadable. The person signs in again. From then on, always attach (rule 9).
 - **Linux without the desktop keyring.** When Chrome cannot reach GNOME Keyring or KWallet (over SSH, in a bare TTY, from a service), it cannot decrypt cookies saved with the keyring. Run the session from the desktop session, which has `DBUS_SESSION_BUS_ADDRESS` set.
-- **The site knows the person only until the browser closes.** Changing between the sign-in window and the driven one keeps such a sign-in, but `stop` ends it. Leave the session running, or have the person choose "Stay signed in" if the site offers it.
+- **The site knows the person only until the browser closes.** Such a sign-in ends with `stop`, or when someone closes the window (not on macOS, where Chrome runs on), and on Windows also when `open` closes a `signin` window. Leave the session running, or have the person choose "Stay signed in" if the site offers it.
 - **The site ended the session**: expiry, a new device or IP, a password change, or a login copied to another browser. Sign in again in the session's window.
 
 ## Attaching

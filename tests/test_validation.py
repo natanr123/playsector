@@ -692,10 +692,22 @@ def test_submit_password_needs_https(cli: CLI) -> None:
         assert "not running" in cli.fails("submit-password", "shop", "--origin", origin, stdin="hunter2")
 
 
+def test_windows_close_request_goes_to_the_browser_alone(sessions: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    # With /T, taskkill also asks Chrome's child processes. They refuse, and the window stays open.
+    commands: list[list[str]] = []
+    monkeypatch.setattr(sessions, "IS_WINDOWS", True)
+    monkeypatch.setattr(sessions.subprocess, "run", lambda command, **options: commands.append(command[1:]))
+    sessions.quit_browser(4321)
+    sessions.terminate(4321, hard=True)
+    assert commands == [["/PID", "4321"], ["/PID", "4321", "/T", "/F"]]
+
+
 def sleeper(*args: str) -> subprocess.Popen[bytes]:
     """A process that only sleeps, with `args` on its command line. A thread
-    reaps it when it ends, as init does for a real browser."""
-    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", *args])
+    reaps it when it ends, as init does for a real browser. Like Chrome, it
+    takes SIGINT even if the tests run in the background of a shell that ignores it."""
+    code = "import signal, time; signal.signal(signal.SIGINT, signal.SIG_DFL); time.sleep(30)"
+    process = subprocess.Popen([sys.executable, "-c", code, *args])
     threading.Thread(target=process.wait, daemon=True).start()
     return process
 

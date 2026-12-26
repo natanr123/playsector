@@ -1613,6 +1613,9 @@ def close_signin(session: Session, pid: int, timeout: float, force: bool) -> dic
     """Quit the browser of a sign-in window as its own menu does. Chrome saves
     the new sign-in on its way out."""
     method = "quit"
+    # Chrome ignores the request in the first moments after its start.
+    with contextlib.suppress(FileNotFoundError):
+        time.sleep(min(2.0, max(0.0, session.runtime_path.stat().st_mtime + 2 - time.time())))
     quit_browser(pid)
     if not wait_stopped(session, timeout, pid):
         if not force:
@@ -1695,7 +1698,8 @@ def quit_browser(pid: int) -> None:
     """Ask a browser to quit and to save everything first. On Linux, SIGTERM
     would not do: Chrome takes it for the end of the desktop session and exits
     at once, which can lose a sign-in from the last half minute. SIGINT quits it
-    as its menu does."""
+    as its menu does. Windows can only ask the window to close, like the X in its
+    corner. Chrome then drops the cookies that end with the browser."""
     if IS_WINDOWS:
         terminate(pid, hard=False)
         return
@@ -1706,7 +1710,9 @@ def quit_browser(pid: int) -> None:
 def terminate(pid: int, hard: bool) -> None:
     if IS_WINDOWS:
         taskkill = Path(os.environ.get("SYSTEMROOT") or r"C:\Windows") / "System32" / "taskkill.exe"
-        command = [str(taskkill), "/PID", str(pid), "/T"] + (["/F"] if hard else [])
+        # Child processes (/T) only in a kill. They have no window that could take a
+        # close request, and taskkill leaves a process running if its children stay.
+        command = [str(taskkill), "/PID", str(pid)] + (["/T", "/F"] if hard else [])
         subprocess.run(command, capture_output=True, check=False)
         return
     with contextlib.suppress(ProcessLookupError):
@@ -1947,8 +1953,8 @@ def cmd_open(args: argparse.Namespace) -> None:
         )
         out["if_signed_out"] = (
             "sign in in this window: you, once, with a login the person gave you (`submit-password`), or else the "
-            "person. Leave CAPTCHAs, 2-step codes and pages such as Google's to them. If the site refuses the "
-            f"browser, do not try again: run `signin {session.name} <url>` and let the person sign in there"
+            "person, who leaves it open. Leave CAPTCHAs, 2-step codes and pages such as Google's to them. If the site "
+            f"refuses the browser, do not try again: run `signin {session.name} <url>` and let the person sign in there"
         )
         if warnings:
             out["warnings"] = warnings
@@ -1984,9 +1990,9 @@ def cmd_signin(args: argparse.Namespace) -> None:
         out = session.summary()
         out["reused"] = reused
         out["next"] = (
-            "Tell the person to sign in in the window that opened, and to tell you when they are done. Leave the "
-            f"window alone. Then run `open {session.name}`: it closes the window and reopens the session, "
-            "signed in, for driving"
+            "Tell the person to sign in in the window that opened, to leave it open, and to tell you when they are "
+            f"done. Then run `open {session.name}`: it closes the window and reopens the session, signed in, for "
+            "driving"
         )
         if warnings:
             out["warnings"] = warnings
